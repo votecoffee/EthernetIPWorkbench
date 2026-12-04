@@ -841,6 +841,12 @@ The Windows loopback fixture verified eight Get_Attribute_Single requests on one
 
 Pinned Windows OpENer returned the configured urgent, scheduled, high, low and explicit values of 55, 47, 43, 31 and 27. The stack returned CIP status `0x14` for attributes 1–3. This test verifies the reported configuration on loopback. Physical-device verification of packet markings and switch behavior remains open. [Pinned OpENer QoS implementation](https://github.com/EIPStackGroup/OpENer/blob/0e1ab7ee5c272950c0dc8daf7793008d7a518912/source/src/cip/cipqos.c)
 
+## CIP File Object directory and metadata
+
+The Windows loopback fixture verified a class-level directory request and metadata for direct and routed file instances. It covered multiple languages, an unrecognized character set, a routed checksum rejection, and separate reports for a rejected object and an empty directory. Truncated or duplicate directory records and malformed metadata retained the raw reply. Headless Explore selected the EDS entry and separately requested its metadata on the configured route.
+
+The independent Windows OpENer fixture enabled the pinned File Object extension. It advertised `EDS.txt` at instance 200 and returned a size of 17,796 bytes. Its checksum word matched the value calculated from the source EDS. Physical File Object acceptance remains open. [Pinned OpENer File Object extension](https://github.com/EIPStackGroup/OpENerFileObject/tree/536065602dedf36cc19e1ed57ee5c932d841074c)
+
 ## CIP Assembly size and data inspection
 
 The Windows loopback fixture verified two Get_Attribute_Single requests on one registered session for each inspection. The harness covered equal sizes, a routed mismatch, an unsupported size or data attribute, a malformed size, and a zero-byte data reply. The headless Explore test displayed the routed mismatch, retained the raw three-byte data and preserved the saved requests.

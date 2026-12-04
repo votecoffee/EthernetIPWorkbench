@@ -398,6 +398,57 @@ def link_info_reply(cip, mode, report):
     return bytes.fromhex("8E 00 00 00") + values[attribute - 1]
 
 
+def file_object_reply(cip, mode, report):
+    route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
+    assert route in (b"", b"\x01\x03")
+    report["route_hex"] = route.hex()
+
+    def stringi(*names):
+        return bytes((len(names),)) + b"".join(
+            language + struct.pack("<BHB", 0xDA, charset, len(name)) + name
+            for language, charset, name in names
+        )
+
+    eds_name = stringi((b"fra", 4, b"Pes\xE9e.eds"), (b"eng", 3, b"Scale.eds"))
+    instance_name = stringi((b"eng", 4, b"Electronic Data Sheet"))
+    if message == bytes.fromhex("0E 03 20 37 24 00 30 20"):
+        report["file_reads"] = [[0, 32]]
+        if mode == "file-info-unavailable":
+            return bytes.fromhex("8E 00 05 00")
+        entries = (
+            struct.pack("<H", 200) + instance_name + eds_name,
+            struct.pack("<H", 300) + stringi((b"eng", 3, b"Icon")) + stringi((b"eng", 999, b"\xE1")),
+        )
+        payload = b"".join(entries)
+        if mode == "file-info-empty":
+            payload = b""
+        if mode == "file-info-truncated":
+            payload = payload[:-1]
+        if mode == "file-info-duplicate":
+            payload += entries[0]
+        return bytes.fromhex("8E 00 00 00") + payload
+
+    if len(message) == 8:
+        assert message[:-1] == bytes.fromhex("0E 03 20 37 24 C8 30")
+        instance = 200
+    else:
+        assert message[:-1] == bytes.fromhex("0E 04 20 37 25 00 2C 01 30")
+        instance = 300
+    attribute = message[-1]
+    report.setdefault("file_reads", []).append([instance, attribute])
+    if mode == "file-info-partial" and attribute == 7:
+        return bytes.fromhex("8E 00 14 01 02 03")
+    values = {
+        1: b"\x02", 2: instance_name, 3: struct.pack("<H", 0x101), 4: eds_name,
+        5: b"\x02\x07", 6: struct.pack("<I", 70123), 7: struct.pack("<H", 0x8ACE),
+        10: b"\x01", 11: b"\x01",
+    }
+    if mode == "file-info-malformed":
+        values[2] = bytes.fromhex("01 65 6E 67 D5 04 00 00 00")
+        values[6] = values[6][:-1]
+    return bytes.fromhex("8E 00 00 00") + values[attribute]
+
+
 def lldp_management_reply(cip, mode, report):
     route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
     assert route in (b"", b"\x01\x03")
@@ -845,6 +896,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
         "link-info": link_info_reply,
         "lldp-neighbor": lldp_neighbor_reply,
         "lldp-info": lldp_management_reply,
+        "file-info": file_object_reply,
         "dlr-info": dlr_info_reply,
         "dlr-participants": dlr_participants_reply,
         "dlr-paged": dlr_paged_reply,
@@ -1253,6 +1305,8 @@ def main():
         "lldp-neighbor", "lldp-neighbor-empty", "lldp-neighbor-optional", "lldp-neighbor-malformed",
         "lldp-neighbor-gui",
         "lldp-info", "lldp-info-routed", "lldp-info-malformed", "lldp-info-reserved", "lldp-info-wide",
+        "file-info", "file-info-empty", "file-info-truncated", "file-info-duplicate", "file-info-unavailable",
+        "file-info-partial", "file-info-malformed", "file-info-gui",
         "dlr-info", "dlr-info-optional", "dlr-info-empty", "dlr-info-malformed",
         "dlr-participants", "dlr-participants-changed", "dlr-participants-mismatch", "dlr-participants-empty",
         "dlr-participants-malformed", "dlr-participants-rejected", "dlr-participants-no-count",
@@ -1326,6 +1380,7 @@ def main():
         sequences = {
             "instance-list-gui": ("instance-list", "instance-list"),
             "lldp-neighbor-gui": ("lldp-neighbor", "lldp-neighbor"),
+            "file-info-gui": ("file-info", "file-info"),
             "explicit-write-gui": ("explicit-write-review", "explicit-write-review", "explicit-write-readback"),
             "explicit-write-gui-current": ("explicit-write-review", "explicit-write-review", "explicit-write-current"),
             "class3-write-gui": ("explicit-write-review", "class3-write", "class3-write"),

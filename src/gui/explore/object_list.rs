@@ -45,6 +45,7 @@ fn class_name(class: u32) -> &'static str {
         explicit::ASSEMBLY_CLASS => "Assembly",
         explicit::CONNECTION_MANAGER_CLASS => "Connection Manager",
         explicit::DLR_CLASS => "Device Level Ring",
+        explicit::FILE_OBJECT_CLASS => "File Object",
         explicit::TIME_SYNC_CLASS => "Time Sync",
         explicit::QOS_CLASS => "Quality of Service",
         explicit::PORT_OBJECT_CLASS => "Port Object",

@@ -90,6 +90,16 @@ impl Explorer {
                 "Read the selected assembly's declared size and explicit data.",
                 Self::read_assembly_info,
             ),
+            Ok(explicit::FILE_OBJECT_CLASS) if explicit::parse_id(&self.instance) == Ok(0) => (
+                "List device files",
+                "Read the selected target's File Object directory.",
+                Self::read_file_object,
+            ),
+            Ok(explicit::FILE_OBJECT_CLASS) => (
+                "Read file metadata",
+                "Read the selected file's metadata.",
+                Self::read_file_object,
+            ),
             _ => return,
         };
         if ui

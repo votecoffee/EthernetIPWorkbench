@@ -25,6 +25,7 @@ mod class_info;
 mod connected;
 mod connection_data;
 mod dlr_info;
+mod file_object;
 mod instances;
 mod link_info;
 mod lldp_management;
@@ -64,6 +65,10 @@ pub use connection_data::{
 pub use dlr_info::{
     DLR_CLASS, DlrNodeAddress, DlrParticipantCountStatus, DlrParticipantPage, DlrParticipantReport,
     DlrReport, DlrStatus, read_dlr_info, read_dlr_participants, read_dlr_participants_paged,
+};
+pub use file_object::{
+    FILE_OBJECT_CLASS, FileDirectoryEntry, FileMetadata, FileObjectReport, LocalizedFileName,
+    read_file_object,
 };
 pub use instances::{INSTANCE_PAGE_SIZE, InstanceIds, InstancePage, find_instances_page};
 pub use link_info::{
@@ -168,6 +173,9 @@ impl ReadPath {
                     (LLDP_DATA_TABLE_CLASS, 1..) => lldp_neighbor::decode(attribute, bytes),
                     (LLDP_MANAGEMENT_CLASS, 1..) => lldp_management::decode(attribute, bytes),
                     (DLR_CLASS, 1..) => dlr_info::decode(attribute, bytes),
+                    (FILE_OBJECT_CLASS, instance) => {
+                        file_object::decode(instance, attribute, bytes)
+                    }
                     (TIME_SYNC_CLASS, 1..) => time_sync::decode(attribute, bytes),
                     (CONNECTION_MANAGER_CLASS, 1..) => manager_info::decode(attribute, bytes),
                     (QOS_CLASS, 1..) => qos_info::decode(attribute, bytes),

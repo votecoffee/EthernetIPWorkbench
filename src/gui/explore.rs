@@ -3,8 +3,8 @@ use assembly_scanner::{
     discovery::{self, DiscoveryTransport, ServicesTransport},
     explicit::{
         self, AssemblyInfo, AttributeListReport, AttributeWrite, Class3Size, ClassInfo,
-        ConnectionDataReport, DlrParticipantReport, DlrReport, InstancePage, LinkInfo,
-        LldpManagementReport, LldpNeighborReport, ManagerInfo, ObjectList, PortInfo,
+        ConnectionDataReport, DlrParticipantReport, DlrReport, FileObjectReport, InstancePage,
+        LinkInfo, LldpManagementReport, LldpNeighborReport, ManagerInfo, ObjectList, PortInfo,
         ProfileAssemblyCheck, QosInfo, ReadPath, Reader, Route, SavedRead, SavedReadMode,
         SavedReadReport, TcpIpInfo, TimeSyncReport, WriteCurrentCheck, WriteInspection,
         WriteOutcome, WriteReport,
@@ -18,6 +18,7 @@ mod batch;
 mod class_info;
 mod connection_data;
 mod dlr_participants;
+mod file_object;
 mod instances;
 mod lldp_management;
 mod object_list;
@@ -57,6 +58,7 @@ enum Response {
     LldpManagement(LldpManagementReport),
     DlrInfo(DlrReport),
     DlrParticipants(DlrParticipantReport),
+    FileObject(FileObjectReport),
     TimeSync(TimeSyncReport),
     ManagerInfo(ManagerInfo),
     QosInfo(QosInfo),
@@ -111,6 +113,8 @@ pub(super) struct Explorer {
     lldp_management: Option<LldpManagementReport>,
     dlr_info: Option<DlrReport>,
     dlr_participants: Option<DlrParticipantReport>,
+    file_directory: Option<FileObjectReport>,
+    file_info: Option<FileObjectReport>,
     dlr_participants_paged: bool,
     dlr_supervisor_details: bool,
     time_sync: Option<TimeSyncReport>,
@@ -163,6 +167,8 @@ impl Default for Explorer {
             lldp_management: None,
             dlr_info: None,
             dlr_participants: None,
+            file_directory: None,
+            file_info: None,
             dlr_participants_paged: false,
             dlr_supervisor_details: false,
             time_sync: None,
@@ -236,6 +242,10 @@ impl Explorer {
             Ok(Ok(Response::LldpManagement(info))) => self.lldp_management = Some(info),
             Ok(Ok(Response::DlrInfo(info))) => self.dlr_info = Some(info),
             Ok(Ok(Response::DlrParticipants(info))) => self.dlr_participants = Some(info),
+            Ok(Ok(Response::FileObject(info))) if info.instance == 0 => {
+                self.file_directory = Some(info);
+            }
+            Ok(Ok(Response::FileObject(info))) => self.file_info = Some(info),
             Ok(Ok(Response::TimeSync(info))) => self.time_sync = Some(info),
             Ok(Ok(Response::ManagerInfo(info))) => self.manager_info = Some(info),
             Ok(Ok(Response::QosInfo(info))) => self.qos_info = Some(info),
@@ -502,6 +512,17 @@ impl Device {
                             3,
                         );
                     }
+                    if ui
+                        .selectable_label(false, "Device file directory")
+                        .clicked()
+                    {
+                        explorer.load_preset(
+                            "Device file directory",
+                            explicit::FILE_OBJECT_CLASS,
+                            0,
+                            32,
+                        );
+                    }
                 });
             egui::ComboBox::from_id_salt("network-object-presets")
                 .selected_text("Network objects")
@@ -752,6 +773,7 @@ impl Device {
         if let Some(info) = &explorer.dlr_participants {
             dlr_participants::show(ui, info);
         }
+        explorer.show_file_objects(ui, &self.device, local.as_ref().ok().copied());
         if let Some(info) = &explorer.time_sync {
             time_sync::show(ui, info);
         }

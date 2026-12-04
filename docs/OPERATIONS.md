@@ -323,6 +323,19 @@ One registered explicit session reads the declared size from Assembly attribute 
 
 Expand **Assembly size replies** for raw data and CIP errors. The CLI returns exit code 0 when every reported size is within its profile range. A mismatch or unavailable size returns exit code 1 and retains each comparison and reply in JSON.
 
+### Inspect device-hosted files
+
+In **Explore → Common attributes**, choose **Device file directory** and select **List device files**. Select a returned instance and choose **Read file metadata**. Enter the documented CIP route for a device reached through a bridge. You can enter a file instance directly if its ID is documented.
+
+~~~powershell
+.\target\release\eipmaster-cli.exe file-info 192.0.2.10 192.0.2.11 0
+.\target\release\eipmaster-cli.exe file-info 192.0.2.10 192.0.2.11 0xC8 --route 1/3
+~~~
+
+Instance 0 reads the directory at attribute 32 of the CIP File Object, class `0x37`. A nonzero instance reads the selected file's state, names, format, revision, size, checksum word, access rule, and encoding. Instance `0xC8` is used for the EDS and icon file on supporting devices. These are read-only metadata requests. [Rockwell Automation File Object reference](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/1408-um002_-en-p.pdf#page=198)
+
+The viewer decodes localized `STRINGI` names carried as `SHORT_STRING`. The CLI records every language entry and its character set and bytes. An unavailable directory is reported separately from a successful empty directory. Expand **Directory reply** to inspect the bytes returned by the target.
+
 ### Review and send an attribute write
 
 Use the documented writable class, instance and attribute. In **Explore**, enter the address and optional CIP route, and select **Stage attribute write**. Enter space-separated hex or select **Enter typed value**, choose a format, and inspect the encoded bytes. Select **Verify target identity**, then review the device's name and identity, the NIC, address, route and exact bytes before selecting **Send reviewed write**. Changing the value or its encoding clears the prior review. The send checks the full identity on the same registered session that carries the write. [Set_Attribute_Single reference](https://product-help.schneider-electric.com/Machine%20Expert/V2.2/en/EtherNetIP_Services/EtherNetIP_Services/modules/set-attribute-si.html)

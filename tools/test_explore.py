@@ -530,6 +530,64 @@ def check_link_port_details(exe, root):
     print("Ethernet Link port details passed direct and routed reads, two label formats, and malformed replies.")
 
 
+def check_file_object(exe, root):
+    attrs = [1, 2, 3, 4, 5, 6, 7, 10, 11]
+    for case, instance, route, code in (
+        ("directory", 0, None, 0), ("empty", 0, None, 0), ("unavailable", 0, None, 1), ("truncated", 0, None, 1),
+        ("duplicate", 0, None, 1), ("metadata", 200, None, 0),
+        ("partial", 300, "1/3", 0), ("malformed", 200, None, 1),
+    ):
+        command = [exe, "file-info", LOCAL, LOCAL, str(instance)]
+        if route:
+            command.extend(("--route", route))
+        mode = "file-info" if case in ("directory", "metadata") else f"file-info-{case}"
+        result, peer = with_adapter(root, f"file-info-{case}", command, mode, encoding="utf-8")
+        assert result.returncode == code and not result.stderr, (result.stdout, result.stderr)
+        (root / f"file-info-{case}.json").write_text(result.stdout, encoding="utf-8")
+        report = json.loads(result.stdout)
+        assert (report["class"], report["instance"], report.get("route")) == (0x37, instance, route)
+        assert peer["registrations"] == 1 and peer["unregistered"] and not peer["forward_close"]
+        assert peer["route_hex"] == ("0103" if route else "")
+        rows = {row["path"]["attribute"]: row for row in report["results"]}
+        assert list(rows) == ([32] if instance == 0 else attrs)
+        assert peer["file_reads"] == [[instance, attribute] for attribute in rows]
+        if instance == 0:
+            entries = report["directory"]
+            if case == "directory":
+                assert [entry["instance"] for entry in entries] == [200, 300]
+                names = entries[0]["file_names"]
+                assert [(name["language"], name["text"]) for name in names] == [("fra", "Pesée.eds"), ("eng", "Scale.eds")]
+                unknown, = entries[1]["file_names"]
+                assert unknown["character_set"] == 999 and unknown["text"] is None and unknown["data_hex"] == "E1"
+            elif case == "empty":
+                assert entries == [] and rows[32]["bytes"] == 0
+            elif case == "unavailable":
+                assert entries is None and rows[32]["status"] == "cip_rejected" and rows[32]["general_status"] == 0x05
+            else:
+                assert entries is None and rows[32]["data_hex"]
+                expected = "remaining file name bytes" if case == "truncated" else "duplicate file directory instance 200"
+                assert expected in rows[32]["decode_error"]
+            continue
+        file = report["file"]
+        assert (file["state_code"], file["format_version"], file["revision"]) == (2, 0x101, [2, 7])
+        assert (file["access_rule"], file["encoding_format"]) == (1, 1)
+        assert file["file_names"][1]["text"] == "Scale.eds" and rows[4]["decoded"] == "Scale.eds"
+        if case == "malformed":
+            assert file["size_bytes"] is None and file["instance_names"] is None
+            assert "four-byte UDINT" in rows[6]["decode_error"] and rows[6]["bytes"] == 3
+            assert "Unsupported STRINGI string type 0xD5" in rows[2]["decode_error"]
+        else:
+            assert file["size_bytes"] == 70123 and file["instance_names"][0]["text"] == "Electronic Data Sheet"
+        if route:
+            assert file["checksum_word"] is None
+            assert (rows[7]["reply_from"], rows[7]["general_status"], rows[7]["extended_status"]) == (
+                "target", 0x14, [0x0302],
+            )
+        else:
+            assert file["checksum_word"] == 0x8ACE and rows[7]["decoded"] == "0x8ACE"
+    print("File Object directory and metadata passed direct and routed reads, localized names, and malformed replies.")
+
+
 def check_lldp_management(exe, root):
     for case, route, code in (
         ("direct", None, 0), ("routed", "1/3", 0), ("reserved", None, 0),
@@ -1516,6 +1574,7 @@ def main():
     check_link_port_details(exe, root)
     check_lldp_neighbor(exe, root)
     check_lldp_management(exe, root)
+    check_file_object(exe, root)
     check_dlr_info(exe, root)
     check_dlr_participants(exe, root)
     check_dlr_paging(exe, root)

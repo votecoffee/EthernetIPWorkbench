@@ -19,6 +19,7 @@ from loopback_adapter import io_packet, recv_exact, rr_items, rr_reply, sockaddr
 
 HERE = Path(__file__).resolve().parent
 UPSTREAM = "0e1ab7ee5c272950c0dc8daf7793008d7a518912"
+FILE_OBJECT_UPSTREAM = "536065602dedf36cc19e1ed57ee5c932d841074c"
 ADAPTER = "127.0.0.2"
 PROFILE = HERE.parent / "samples" / "opener-loopback.toml"
 READY = "OpENer loopback ready"
@@ -62,7 +63,7 @@ def adapt_shared_io_for_windows_fixture(ports):
     replace_once(connection, old, b"  /* The Windows loopback fixture owns the shared UDP socket. */")
 
 
-def build_adapter(checkout, root, *, shared_io_fixture=False, tcp_port=44818, dlr=False):
+def build_adapter(checkout, root, *, shared_io_fixture=False, tcp_port=44818, dlr=False, file_object=None):
     archive = subprocess.check_output(
         ["git", "-C", checkout, "archive", "--format=zip", UPSTREAM],
         creationflags=subprocess.CREATE_NO_WINDOW,
@@ -70,6 +71,13 @@ def build_adapter(checkout, root, *, shared_io_fixture=False, tcp_port=44818, dl
     source = root / "upstream"
     with zipfile.ZipFile(BytesIO(archive)) as bundle:
         bundle.extractall(source)
+    if file_object is not None:
+        archive = subprocess.check_output(
+            ["git", "-C", file_object, "archive", "--format=zip", FILE_OBJECT_UPSTREAM],
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        with zipfile.ZipFile(BytesIO(archive)) as bundle:
+            bundle.extractall(source / "source/src/cip_objects/OpENerFileObject")
     ports = source / "source/src/ports"
     main = HERE / "fixtures/opener_loopback.c"
     launcher = main.read_bytes()
@@ -99,11 +107,14 @@ def build_adapter(checkout, root, *, shared_io_fixture=False, tcp_port=44818, dl
 
     build = root / "build"
     log = root / "build.log"
-    commands = [
-        ["cmake", "-S", source / "source", "-B", build, "-G", "Visual Studio 17 2022", "-A", "x64",
-         "-DOpENer_PLATFORM=WIN32", "-DCMAKE_C_STANDARD=11", "-DOpENer_TRACES=ON"],
-        ["cmake", "--build", build, "--config", "Release", "--parallel", "8"],
-    ]
+    configure = ["cmake", "-S", source / "source", "-B", build, "-G", "Visual Studio 17 2022", "-A", "x64",
+                 "-DOpENer_PLATFORM=WIN32", "-DCMAKE_C_STANDARD=11", "-DOpENer_TRACES=ON"]
+    commands = [configure]
+    if file_object is not None:
+        configure.append("-DOpENer_CIP_OBJECT_CIP_FILE_OBJECT=ON")
+        # OpENer's second configure applies the additional-object cache to the core.
+        commands.append(configure)
+    commands.append(["cmake", "--build", build, "--config", "Release", "--parallel", "8"])
     with log.open("xb") as stream:
         for command in commands:
             proc = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT,
@@ -515,6 +526,28 @@ def check_lldp_management_unavailable(cli, adapter, root):
     assert all(row["status"] == "cip_rejected" and row["general_status"] == 0x05 for row in report["results"])
     assert all(value is None for value in report["lldp"].values())
     print("OpENer returned CIP status 0x05 for all LLDP Management attributes.")
+
+
+def check_file_object(cli, adapter, eds, root):
+    root.mkdir()
+    reports = []
+    with run_adapter(adapter, root):
+        for instance in ("0", "0xC8"):
+            result = subprocess.run([cli, "file-info", ADAPTER, "127.0.0.1", instance],
+                                    capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+            (root / f"file-{instance}.json").write_bytes(result.stdout)
+            assert result.returncode == 0 and not result.stderr, (result.stdout, result.stderr)
+            reports.append(json.loads(result.stdout))
+    directory, report = reports
+    entry, = directory["directory"]
+    assert (directory["class"], directory["instance"], entry["instance"]) == (0x37, 0, 200)
+    assert entry["file_names"][0]["text"] == "EDS.txt"
+    file = report["file"]
+    assert file["file_names"] == entry["file_names"] and file["instance_names"] == entry["instance_names"]
+    data = eds.read_bytes()
+    assert file["size_bytes"] == len(data) and file["checksum_word"] == (-sum(data)) & 0xFFFF
+    assert (file["state_code"], file["access_rule"], file["encoding_format"]) == (2, 1, 0)
+    print(f"OpENer File Object advertised the EDS at instance 200 with {len(data)} bytes and the expected checksum.")
 
 
 def check_dlr_info(cli, adapter, root):
@@ -953,6 +986,7 @@ def main():
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--explore", action="store_true", help="Also test discovery, explicit reads and keyed Large Forward_Open")
     parser.add_argument("--dlr", action="store_true", help="Initialize OpENer's basic DLR object and check its diagnostics")
+    parser.add_argument("--file-object", type=Path, help="OpENerFileObject checkout containing the pinned extension commit")
     parser.add_argument("--multicast", action="store_true", help="Also capture OpENer multicast T->O")
     parser.add_argument("--default-unicast", action="store_true", help="Also capture with the implicit UDP 2222 input port")
     parser.add_argument("--listen-only", action="store_true", help="Also attach a listener to a controlling multicast session")
@@ -963,7 +997,9 @@ def main():
     root = args.directory.resolve()
     root.mkdir(parents=True)
     cli = args.exe.resolve()
-    adapter, eds = build_adapter(args.checkout.resolve(), root, shared_io_fixture=args.listen_only, dlr=args.dlr)
+    file_object = args.file_object.resolve() if args.file_object else None
+    adapter, eds = build_adapter(args.checkout.resolve(), root, shared_io_fixture=args.listen_only, dlr=args.dlr,
+                                 file_object=file_object)
     imported = call(cli, root, "eds", "eds", eds)
     profile = next(p for p in imported["profiles"] if p["id"] == "Connection2")
     assert profile["supported"] and profile["fields"]["Ownership"] == "Input-only"
@@ -983,6 +1019,8 @@ def main():
     assert report["identity"] == identity
     assert "ForwardClose: ConnSerNo" in log.read_text(encoding="utf-8", errors="replace")
     check_capture(report, args.seconds)
+    if file_object is not None:
+        check_file_object(cli, adapter, eds, root / "file-object")
     if args.dlr:
         check_dlr_info(cli, adapter, root / "dlr-info")
         check_dlr_participants_unavailable(cli, adapter, root / "dlr-participants")

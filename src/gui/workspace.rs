@@ -1535,6 +1535,42 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode file-info-gui on localhost"]
+    fn explore_selects_and_reads_device_file_metadata() {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.0);
+        let size = egui::vec2(1240.0, 1400.0);
+        let mut device = explore_device(&[("Serial through bridge", 6, Some("1/3"))]);
+        let saved = device.snapshot();
+        click(&mut device, &ctx, size, "Saved reads");
+        click(&mut device, &ctx, size, "Serial through bridge");
+        click(&mut device, &ctx, size, "Common attributes");
+        click(&mut device, &ctx, size, "Device file directory");
+        click(&mut device, &ctx, size, "List device files");
+        wait_for_explore(&mut device);
+        click(&mut device, &ctx, size, "Instance 200 · Scale.eds");
+        click(&mut device, &ctx, size, "Read file metadata");
+        wait_for_explore(&mut device);
+        let labels = draw(&mut device, &ctx, size);
+        for expected in [
+            "File metadata · Instance 200",
+            "Route 1/3",
+            "Instance 200 · Scale.eds",
+            "File size · Reply",
+        ] {
+            assert!(
+                labels.iter().any(|(text, _)| text == expected),
+                "{expected}"
+            );
+        }
+        click(&mut device, &ctx, size, "File size · Reply");
+        let labels = draw(&mut device, &ctx, size);
+        assert!(labels.iter().any(|(text, _)| text == "70123 bytes"));
+        assert_eq!(device.snapshot(), saved);
+        assert!(device.connection.is_none());
+    }
+
+    #[test]
     #[ignore = "requires tools/loopback_adapter.py --mode lldp-info-routed on localhost"]
     fn explore_reads_lldp_settings_for_the_selected_route() {
         let ctx = egui::Context::default();

@@ -279,6 +279,23 @@ impl super::LldpNeighborReport {
     }
 }
 
+impl super::FileObjectReport {
+    pub fn report_json(&self) -> Result<String, String> {
+        let mut document = instance_document(
+            &self.batch,
+            super::FILE_OBJECT_CLASS,
+            self.instance,
+            self.route.as_ref(),
+        )?;
+        if self.instance == 0 {
+            document["directory"] = json!(self.directory);
+        } else {
+            document["file"] = json!(self.metadata());
+        }
+        serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
+    }
+}
+
 impl super::DlrReport {
     pub fn report_json(&self) -> Result<String, String> {
         let mut document = instance_document(
