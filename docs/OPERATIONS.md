@@ -190,6 +190,19 @@ Enable **Include port settings and capabilities** before selecting **Read link i
 
 Compare the live speed and duplex with the configured automatic or forced mode. Forced speed and duplex apply when auto-negotiation is disabled. The report keeps the operational and administrative states separate and accepts the documented one-byte and two-byte label lengths. Capabilities describe the interface's supported features and advertised speed/duplex pairs. Unavailable values are `null`, with the underlying rejection or decode error retained in the per-attribute result. [Hilscher Ethernet Link attribute definitions](https://www.hilscher.com/fileadmin/cms_upload/de/Resources/pdf/EtherNetIP_Adapter_Protocol_API_20_EN.pdf#page=68) · [Hirschmann Ethernet Link attribute definitions](https://www.doc.hirschmann.com/pdf/Manual-IO_LioN-X_EtherNetIP_IO-Link-Master_DE_3V1_2025-09-09.pdf#page=139) · [Pinned OpENer capabilities encoder](https://github.com/EIPStackGroup/OpENer/blob/0e1ab7ee5c272950c0dc8daf7793008d7a518912/source/src/cip/cipethernetlink.c#L477)
 
+### Inspect LLDP settings
+
+In **Explore → Network objects**, choose **LLDP settings** and select **Read LLDP settings**. The preset uses LLDP Management Object class `0x109`, instance 1. Use the documented CIP route when reaching the target through a bridge.
+
+~~~powershell
+.\target\release\eipmaster-cli.exe lldp-info 192.0.2.10 192.0.2.11 1
+.\target\release\eipmaster-cli.exe lldp-info 192.0.2.10 192.0.2.11 1 --route 1/3
+~~~
+
+The global bit governs LLDP operation. The remaining bits show which Ethernet Link instances are configured to transmit when global LLDP is enabled. Use `link-info` to inspect a reported link instance. The transmit interval and hold multiplier are device settings. The device's datastore flags indicate whether it advertises a CIP neighbor table, SNMP, NETCONF YANG, or RESTCONF YANG. [Hirschmann LLDP Management reference](https://www.doc.hirschmann.com/pdf/Manual-IO_LioN-X_EtherNetIP_IO-Link-Master_EN_3V1_2025-09-09.pdf#page=137)
+
+The CLI returns the decoded settings under `lldp`, including the full list of configured transmit instances and the raw datastore mask. **Time since datastore change** reports the device's LLDP database counter in seconds when available. Each attribute keeps its raw bytes, CIP rejection, or decoding error. The inspection uses five Get_Attribute_Single requests on one registered TCP session.
+
 ### Inspect LLDP neighbors
 
 In **Explore → Network objects**, choose **LLDP neighbors**. Select **Find instances**, choose a reported instance, and select **Read LLDP neighbor**. You can also enter a known instance directly when the device doesn't support listing. Enter the documented route when reading a device through a CIP bridge.

@@ -799,6 +799,12 @@ The Windows loopback fixture listed instances 7 and 300, then checked all nine G
 
 The independent Windows OpENer adapter rejected all nine reads with CIP status `0x05`. The CLI retained those rejections and exited with code 1. A positive test on LLDP-capable bench hardware remains open.
 
+### CIP LLDP Management settings
+
+The Windows loopback fixture verified five Get_Attribute_Single reads on one registered session. It exercised multi-byte enable masks, padding outside the advertised bitmap, global disable with configured transmit ports, reserved interval values, and unsigned datastore and change fields. A routed reply retained a target attribute rejection. Malformed replies retained their bytes and decode errors. The headless Explore tests passed for both the settings and neighbor views.
+
+The independent OpENer adapter rejected all five reads with CIP status `0x05`. The CLI reported the object as unavailable and exited with code 1. Positive LLDP Management replies were simulated. Physical compatibility remains open. [Hirschmann LLDP Management reference](https://www.doc.hirschmann.com/pdf/Manual-IO_LioN-X_EtherNetIP_IO-Link-Master_EN_3V1_2025-09-09.pdf#page=137)
+
 ## CIP Device Level Ring status
 
 The Windows loopback fixture verified direct status reads and routed supervisor details on one registered TCP session per command. It checked the reported ring fault, fault count, unsigned capability flags, little-endian IPv4 addresses, MAC-only nodes, zero counts, and a target rejection for the port 2 fault endpoint. Truncated replies kept their raw bytes and failed the inspection. The headless Explore test displayed the routed ring fault and supervisor address without changing the saved profile.

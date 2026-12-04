@@ -253,6 +253,19 @@ impl super::LinkInfo {
     }
 }
 
+impl super::LldpManagementReport {
+    pub fn report_json(&self) -> Result<String, String> {
+        let mut document = instance_document(
+            &self.batch,
+            super::LLDP_MANAGEMENT_CLASS,
+            self.instance,
+            self.route.as_ref(),
+        )?;
+        document["lldp"] = json!(self.settings());
+        serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
+    }
+}
+
 impl super::LldpNeighborReport {
     pub fn report_json(&self) -> Result<String, String> {
         let mut document = instance_document(

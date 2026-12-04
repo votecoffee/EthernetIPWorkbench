@@ -101,6 +101,8 @@ Enable **Include port settings and capabilities**, or pass `link-info --port-det
 
 Choose **Network objects → LLDP neighbors** to look up the local port, MAC address, label, and management addresses recorded by a supporting target. Use `lldp-neighbor` for the same report from the CLI. [LLDP neighbor inspection](docs/OPERATIONS.md#inspect-lldp-neighbors)
 
+Choose **Network objects → LLDP settings** or run `lldp-info` to check the device's global enable, configured transmit ports, timing, and advertised methods for reading the neighbor database. [LLDP settings](docs/OPERATIONS.md#inspect-lldp-settings)
+
 Choose **Network objects → Device Level Ring · Status** to read the target's ring topology, network status, and active supervisor. Enable **Include supervisor details** to read fault counters and the last active nodes on supporting targets. The CLI offers the same inspection through `dlr-info`. [Device Level Ring diagnostics](docs/OPERATIONS.md#inspect-device-level-ring-status)
 
 Select **Read ring participants**, or run `dlr-participants`, to see the active supervisor's recorded IPv4 and MAC addresses and compare the number of returned entries with its reported counts. For supervisors with a small reply limit, enable **Read participants in pages** or use `--paged`. [Ring participant list](docs/OPERATIONS.md#read-the-device-level-ring-participant-list)

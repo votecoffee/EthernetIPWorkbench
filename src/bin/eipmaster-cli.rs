@@ -56,6 +56,7 @@ Usage:
   eipmaster-cli acd-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli link-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--port-details] [--route <port/link/...>]
   eipmaster-cli lldp-neighbor <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
+  eipmaster-cli lldp-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli dlr-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--supervisor-details] [--route <port/link/...>]
   eipmaster-cli dlr-participants <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--paged] [--route <port/link/...>]
   eipmaster-cli time-sync-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
@@ -286,6 +287,17 @@ fn run(args: &[OsString]) -> Result<bool, String> {
                 explicit::read_link_info
             };
             let report = read(
+                adapter,
+                local,
+                explicit::parse_id(&instance.to_string_lossy())?,
+                route,
+            )?;
+            println!("{}", report.report_json()?);
+            Ok(report.is_usable())
+        }
+        [command, adapter, local, instance, options @ ..] if command == "lldp-info" => {
+            let (adapter, local, route) = explicit_endpoint(adapter, local, options)?;
+            let report = explicit::read_lldp_management(
                 adapter,
                 local,
                 explicit::parse_id(&instance.to_string_lossy())?,

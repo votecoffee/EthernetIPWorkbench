@@ -4,9 +4,10 @@ use assembly_scanner::{
     explicit::{
         self, AssemblyInfo, AttributeListReport, AttributeWrite, Class3Size, ClassInfo,
         ConnectionDataReport, DlrParticipantReport, DlrReport, InstancePage, LinkInfo,
-        LldpNeighborReport, ManagerInfo, ObjectList, PortInfo, ProfileAssemblyCheck, QosInfo,
-        ReadPath, Reader, Route, SavedRead, SavedReadMode, SavedReadReport, TcpIpInfo,
-        TimeSyncReport, WriteCurrentCheck, WriteInspection, WriteOutcome, WriteReport,
+        LldpManagementReport, LldpNeighborReport, ManagerInfo, ObjectList, PortInfo,
+        ProfileAssemblyCheck, QosInfo, ReadPath, Reader, Route, SavedRead, SavedReadMode,
+        SavedReadReport, TcpIpInfo, TimeSyncReport, WriteCurrentCheck, WriteInspection,
+        WriteOutcome, WriteReport,
     },
 };
 use std::sync::Arc;
@@ -18,19 +19,21 @@ mod class_info;
 mod connection_data;
 mod dlr_participants;
 mod instances;
+mod lldp_management;
 mod object_list;
 mod receipt;
 mod services;
 mod time_sync;
 mod write;
 
-const NETWORK_PRESETS: [(&str, u32, u32); 6] = [
+const NETWORK_PRESETS: [(&str, u32, u32); 7] = [
     (
         "TCP/IP Interface · Status",
         explicit::TCPIP_INTERFACE_CLASS,
         1,
     ),
     ("Ethernet Link · Speed", explicit::ETHERNET_LINK_CLASS, 1),
+    ("LLDP settings", explicit::LLDP_MANAGEMENT_CLASS, 1),
     ("LLDP neighbors", explicit::LLDP_DATA_TABLE_CLASS, 1),
     ("Device Level Ring · Status", explicit::DLR_CLASS, 2),
     ("CIP Sync · Clock status", explicit::TIME_SYNC_CLASS, 2),
@@ -51,6 +54,7 @@ enum Response {
     TcpIpInfo(TcpIpInfo),
     LinkInfo(LinkInfo),
     LldpNeighbor(LldpNeighborReport),
+    LldpManagement(LldpManagementReport),
     DlrInfo(DlrReport),
     DlrParticipants(DlrParticipantReport),
     TimeSync(TimeSyncReport),
@@ -104,6 +108,7 @@ pub(super) struct Explorer {
     link_info: Option<LinkInfo>,
     link_port_details: bool,
     lldp_neighbor: Option<LldpNeighborReport>,
+    lldp_management: Option<LldpManagementReport>,
     dlr_info: Option<DlrReport>,
     dlr_participants: Option<DlrParticipantReport>,
     dlr_participants_paged: bool,
@@ -155,6 +160,7 @@ impl Default for Explorer {
             link_info: None,
             link_port_details: false,
             lldp_neighbor: None,
+            lldp_management: None,
             dlr_info: None,
             dlr_participants: None,
             dlr_participants_paged: false,
@@ -227,6 +233,7 @@ impl Explorer {
             Ok(Ok(Response::TcpIpInfo(info))) => self.tcpip_info = Some(info),
             Ok(Ok(Response::LinkInfo(info))) => self.link_info = Some(info),
             Ok(Ok(Response::LldpNeighbor(info))) => self.lldp_neighbor = Some(info),
+            Ok(Ok(Response::LldpManagement(info))) => self.lldp_management = Some(info),
             Ok(Ok(Response::DlrInfo(info))) => self.dlr_info = Some(info),
             Ok(Ok(Response::DlrParticipants(info))) => self.dlr_participants = Some(info),
             Ok(Ok(Response::TimeSync(info))) => self.time_sync = Some(info),
@@ -735,6 +742,9 @@ impl Device {
         }
         if let Some(info) = &explorer.lldp_neighbor {
             class_info::show_lldp_neighbor(ui, info);
+        }
+        if let Some(info) = &explorer.lldp_management {
+            lldp_management::show(ui, info);
         }
         if let Some(info) = &explorer.dlr_info {
             class_info::show_dlr(ui, info);

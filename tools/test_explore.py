@@ -530,6 +530,65 @@ def check_link_port_details(exe, root):
     print("Ethernet Link port details passed direct and routed reads, two label formats, and malformed replies.")
 
 
+def check_lldp_management(exe, root):
+    for case, route, code in (
+        ("direct", None, 0), ("routed", "1/3", 0), ("reserved", None, 0),
+        ("wide", None, 0), ("malformed", None, 1),
+    ):
+        command = [exe, "lldp-info", LOCAL, LOCAL, "1"]
+        if route:
+            command.extend(("--route", route))
+        mode = "lldp-info" if case == "direct" else f"lldp-info-{case}"
+        result, peer = with_adapter(root, f"lldp-info-{case}", command, mode, encoding="utf-8")
+        assert result.returncode == code and not result.stderr, (result.stdout, result.stderr)
+        (root / f"lldp-info-{case}.json").write_text(result.stdout, encoding="utf-8")
+        report = json.loads(result.stdout)
+        assert (report["class"], report["instance"], report.get("route")) == (0x109, 1, route)
+        assert peer["registrations"] == 1 and peer["unregistered"] and not peer["forward_close"]
+        assert peer["route_hex"] == ("0103" if route else "")
+        assert peer["lldp_management_reads"] == list(range(1, 6))
+        results = report["results"]
+        assert [row["path"]["attribute"] for row in results] == list(range(1, 6))
+        lldp = report["lldp"]
+        if case == "reserved":
+            assert lldp == {
+                "enable": {"globally_enabled": False, "highest_link_instance": 0, "tx_configured_link_instances": []},
+                "transmit_interval_seconds": 0, "transmit_hold_multiplier": 255,
+                "datastore_flags": 0, "last_change_seconds": 0,
+            }
+            assert results[1]["decoded"] == "Reserved (0)" and results[2]["decoded"] == "Reserved (255)"
+            continue
+        if case == "malformed":
+            for field, raw, row in zip(("enable", "transmit_interval_seconds", "transmit_hold_multiplier"),
+                                       ("0A 00 17", "01", ""), results[:3]):
+                assert lldp[field] is None and row["data_hex"] == raw and row["decode_error"]
+            assert lldp["last_change_seconds"] == 0x01020304
+            continue
+        enable = lldp["enable"]
+        assert enable["globally_enabled"] == (not route)
+        assert enable["highest_link_instance"] == (17 if case == "wide" else 9)
+        assert lldp["transmit_interval_seconds"] == 257 and lldp["transmit_hold_multiplier"] == 4
+        if case == "wide":
+            assert enable["tx_configured_link_instances"] == list(range(1, 18))
+            assert results[0]["decoded"].endswith("and 5 more")
+        elif route:
+            assert enable["tx_configured_link_instances"] == [1, 2, 4, 8]
+        else:
+            assert enable["tx_configured_link_instances"] == [1, 2, 4, 8, 9]
+        if route:
+            assert lldp["datastore_flags"] == 0x4002 and results[3]["decoded"] == "0x4002 · SNMP"
+            assert lldp["last_change_seconds"] is None
+            assert (results[4]["reply_from"], results[4]["general_status"], results[4]["extended_status"]) == (
+                "target", 0x14, [0x0302],
+            )
+        else:
+            assert lldp["datastore_flags"] == 0x800B and lldp["last_change_seconds"] == 0x01020304
+            assert results[3]["decoded"] == "0x800B · CIP LLDP Data Table, SNMP, RESTCONF YANG"
+    result = subprocess.run([exe, "lldp-info", LOCAL, LOCAL, "0"], capture_output=True, timeout=5)
+    assert result.returncode == 1 and b"requires a nonzero instance" in result.stderr
+    print("LLDP Management passed direct and routed reads, port bitmaps, datastore flags, and malformed replies.")
+
+
 def check_lldp_neighbor(exe, root):
     command = [exe, "list-instances", LOCAL, LOCAL, "0x10A", "--route", "1/3"]
     result, peer = with_adapter(root, "lldp-neighbor-list", command, "lldp-neighbor")
@@ -1456,6 +1515,7 @@ def main():
     check_link_info(exe, root)
     check_link_port_details(exe, root)
     check_lldp_neighbor(exe, root)
+    check_lldp_management(exe, root)
     check_dlr_info(exe, root)
     check_dlr_participants(exe, root)
     check_dlr_paging(exe, root)

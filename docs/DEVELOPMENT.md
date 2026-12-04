@@ -28,6 +28,7 @@ Start with [AGENTS.md](../AGENTS.md) and the [repository skill](../.agents/skill
 | src/explicit/link_info.rs | Read-only Ethernet Link Object status and counters |
 | src/explicit/link_info/port_details.rs | Port control, type, state, label and speed/duplex capabilities |
 | src/explicit/lldp_neighbor.rs | Read-only inspection of one CIP LLDP Data Table entry |
+| src/explicit/lldp_management.rs | LLDP global enable, configured transmit bits, timing, and datastore flags |
 | src/explicit/dlr_info.rs | Device Level Ring status, supervisor addresses, and optional fault details |
 | src/explicit/dlr_info/participants.rs | Ordered Device Level Ring participant records and count comparison |
 | src/explicit/time_sync.rs | CIP Sync state, clock offsets, grandmaster data and port states |
@@ -177,6 +178,8 @@ Run `explore_reads_ethernet_link_diagnostics_over_a_route` with the `link-info-o
 Run `explore_reads_ethernet_port_details_through_the_selected_route` with `link-info-details-optional` for the extended view, including the scrollable capability details. `explicit::read_link_port_details` adds attributes 6–11, and `LinkInfo::port_details()` returns their decoded values. The OpENer harness with `--explore` also checks the interface type and speed/duplex options.
 
 Run `explore_selects_and_reads_an_lldp_neighbor_through_a_route` with `lldp-neighbor-gui` for the headless Explore workflow. `explicit::read_lldp_neighbor` returns the raw batch and a typed view of the target's recorded entry. The synthetic CLI fixture checks direct and routed replies, zero and missing values, and malformed attributes. The OpENer harness checks the rejection for an absent object.
+
+Run `explore_reads_lldp_settings_for_the_selected_route` with `lldp-info-routed` to check the separate management view. `explicit::read_lldp_management` returns decoded settings and the original attribute outcomes. The CLI fixture verifies bit positions across byte boundaries and decoding within the advertised bit count. The OpENer harness checks the unavailable class result.
 
 Run `explore_reads_connection_manager_counters_over_a_route` with the `manager-info-optional` fixture mode to verify a routed counter and optional CIP rejection in Explore. The OpENer harness with `--explore` checks the reply handling when the stack lacks all eight optional counters.
 

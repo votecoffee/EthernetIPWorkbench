@@ -398,6 +398,32 @@ def link_info_reply(cip, mode, report):
     return bytes.fromhex("8E 00 00 00") + values[attribute - 1]
 
 
+def lldp_management_reply(cip, mode, report):
+    route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
+    assert route in (b"", b"\x01\x03")
+    assert len(message) == 10 and message[:-1] == bytes.fromhex("0E 04 21 00 09 01 24 01 30")
+    attribute = message[-1]
+    assert 1 <= attribute <= 5
+    report.setdefault("lldp_management_reads", []).append(attribute)
+    report["route_hex"] = route.hex()
+    values = [
+        bytes.fromhex("0A 00 17 FF"), struct.pack("<H", 257), b"\x04",
+        struct.pack("<H", 0x800B), struct.pack("<I", 0x01020304),
+    ]
+    if mode == "lldp-info-routed":
+        values[0] = bytes.fromhex("0A 00 16 FD")
+        values[3] = struct.pack("<H", 0x4002)
+        if attribute == 5:
+            return bytes.fromhex("8E 00 14 01 02 03")
+    if mode == "lldp-info-reserved":
+        values = [b"\x01\x00\x00", bytes(2), b"\xFF", bytes(2), bytes(4)]
+    if mode == "lldp-info-malformed":
+        values[:3] = [b"\x0A\x00\x17", b"\x01", b""]
+    if mode == "lldp-info-wide":
+        values[0] = bytes.fromhex("12 00 FF FF FF")
+    return bytes.fromhex("8E 00 00 00") + values[attribute - 1]
+
+
 def lldp_neighbor_reply(cip, mode, report):
     route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
     assert route in (b"", b"\x01\x03")
@@ -818,6 +844,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
         "acd-info": acd_info_reply,
         "link-info": link_info_reply,
         "lldp-neighbor": lldp_neighbor_reply,
+        "lldp-info": lldp_management_reply,
         "dlr-info": dlr_info_reply,
         "dlr-participants": dlr_participants_reply,
         "dlr-paged": dlr_paged_reply,
@@ -1225,6 +1252,7 @@ def main():
         "link-info-details", "link-info-details-optional", "link-info-details-malformed",
         "lldp-neighbor", "lldp-neighbor-empty", "lldp-neighbor-optional", "lldp-neighbor-malformed",
         "lldp-neighbor-gui",
+        "lldp-info", "lldp-info-routed", "lldp-info-malformed", "lldp-info-reserved", "lldp-info-wide",
         "dlr-info", "dlr-info-optional", "dlr-info-empty", "dlr-info-malformed",
         "dlr-participants", "dlr-participants-changed", "dlr-participants-mismatch", "dlr-participants-empty",
         "dlr-participants-malformed", "dlr-participants-rejected", "dlr-participants-no-count",

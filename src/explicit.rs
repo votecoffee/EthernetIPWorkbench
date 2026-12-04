@@ -27,6 +27,7 @@ mod connection_data;
 mod dlr_info;
 mod instances;
 mod link_info;
+mod lldp_management;
 mod lldp_neighbor;
 mod manager_info;
 mod multiple;
@@ -68,6 +69,9 @@ pub use instances::{INSTANCE_PAGE_SIZE, InstanceIds, InstancePage, find_instance
 pub use link_info::{
     ETHERNET_LINK_CLASS, LinkCapabilities, LinkControl, LinkInfo, LinkPortDetails, LinkSpeedDuplex,
     read_link_info, read_link_port_details,
+};
+pub use lldp_management::{
+    LLDP_MANAGEMENT_CLASS, LldpEnable, LldpManagement, LldpManagementReport, read_lldp_management,
 };
 pub use lldp_neighbor::{
     LLDP_DATA_TABLE_CLASS, LldpCapabilities, LldpCipIdentity, LldpNeighbor, LldpNeighborReport,
@@ -162,6 +166,7 @@ impl ReadPath {
                     (TCPIP_INTERFACE_CLASS, 1..) => tcpip_info::decode(attribute, bytes),
                     (ETHERNET_LINK_CLASS, 1..) => link_info::decode(attribute, bytes),
                     (LLDP_DATA_TABLE_CLASS, 1..) => lldp_neighbor::decode(attribute, bytes),
+                    (LLDP_MANAGEMENT_CLASS, 1..) => lldp_management::decode(attribute, bytes),
                     (DLR_CLASS, 1..) => dlr_info::decode(attribute, bytes),
                     (TIME_SYNC_CLASS, 1..) => time_sync::decode(attribute, bytes),
                     (CONNECTION_MANAGER_CLASS, 1..) => manager_info::decode(attribute, bytes),

@@ -53,6 +53,11 @@ impl Explorer {
                 "Read one neighbor recorded in the target's LLDP table.",
                 Self::read_lldp_neighbor,
             ),
+            Ok(explicit::LLDP_MANAGEMENT_CLASS) => (
+                "Read LLDP settings",
+                "Read local LLDP enablement, transmit settings, and datastore methods.",
+                Self::read_lldp_management,
+            ),
             Ok(explicit::DLR_CLASS) => {
                 self.dlr_participants_action(ui, adapter, local);
                 ui.checkbox(
