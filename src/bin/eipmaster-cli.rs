@@ -66,6 +66,7 @@ Usage:
   eipmaster-cli connection-data <adapter-or-bridge-ipv4> <local-ipv4> <number|connection-serial:vendor:originator-serial> [--route <port/link/...>]
   eipmaster-cli qos-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli parameter-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
+  eipmaster-cli parameter-group <adapter-or-bridge-ipv4> <local-ipv4> <instance> [<after-slot>] [--route <port/link/...>]
   eipmaster-cli assembly-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli check-assemblies <settings.toml>
   eipmaster-cli write-attribute <adapter-or-bridge-ipv4> <local-ipv4> <class> <instance> <attribute> \"<value>\" [--type <Kind>] [--endian <little|big>] [--swap <none|bytes_in_words|word_order>] [--text-bytes <count>] [--route <port/link/...>] [--expect-current \"<hex bytes>\"] [--readback] [--connected [--connection-size <bytes>]] [--save-draft <new.toml> | --apply <vendor:type:product:serial>]
@@ -425,6 +426,26 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             )?;
             println!("{}", report.report_json()?);
             Ok(report.is_usable())
+        }
+        [command, adapter, local, instance, options @ ..] if command == "parameter-group" => {
+            let (after, endpoint_options) = match options {
+                [after, rest @ ..] if after != "--route" => (
+                    u16::try_from(explicit::parse_id(&after.to_string_lossy())?)
+                        .map_err(|_| "Member cursor must be from 0 to 65535")?,
+                    rest,
+                ),
+                _ => (0, options),
+            };
+            let (adapter, local, route) = explicit_endpoint(adapter, local, endpoint_options)?;
+            let page = explicit::read_parameter_group(
+                adapter,
+                local,
+                explicit::parse_id(&instance.to_string_lossy())?,
+                after,
+                route,
+            )?;
+            println!("{}", page.report_json()?);
+            Ok(page.is_usable())
         }
         [command, adapter, local, instance, options @ ..] if command == "parameter-info" => {
             let (adapter, local, route) = explicit_endpoint(adapter, local, options)?;

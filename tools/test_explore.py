@@ -1157,6 +1157,48 @@ def check_manager_info(exe, root):
     print("Connection Manager counters passed direct, routed optional, malformed and router-rejected replies.")
 
 
+def check_parameter_group(exe, root):
+    for case, mode, after, route, count, members, next_after, exit_code in (
+        ("direct", "parameter-group", 0, None, 3, [(1, 7), (2, 257), (3, 7)], None, 0),
+        ("first", "parameter-group-long", 0, "1/3", 35, [(i, 100 + i) for i in range(1, 33)], 32, 0),
+        ("second", "parameter-group-long", 32, "1/3", 35, [(33, 257), (34, 134), (35, 135)], None, 0),
+        ("last-slot", "parameter-group-top", 65534, None, 65535, [(65535, 65535)], None, 0),
+        ("empty", "parameter-group-empty", 0, None, 0, [], None, 0),
+        ("stale", "parameter-group-empty", 2, None, 0, [], None, 1),
+        ("malformed", "parameter-group-malformed", 0, None, 4, [(1, 7)], None, 1),
+        ("bad-count", "parameter-group-bad-count", 0, None, None, [], None, 1),
+    ):
+        command = [exe, "parameter-group", LOCAL, LOCAL, "1"]
+        if after:
+            command.append(str(after))
+        if route:
+            command.extend(("--route", route))
+        result, peer = with_adapter(root, f"group-{case}", command, mode, encoding="utf-8", timeout=30)
+        assert result.returncode == exit_code and not result.stderr, (result.stdout, result.stderr)
+        assert (peer["registrations"], peer["unregistered"], peer["forward_close"]) == (1, True, False)
+        assert peer["route_hex"] == ("0103" if route else "")
+        assert peer["parameter_group_attributes"] == [1, 2, *range(after + 3, min(count or 0, after + 32) + 3)]
+        report = json.loads(result.stdout)
+        (root / f"group-{case}.json").write_text(result.stdout, encoding="utf-8")
+        assert (report["class"], report["instance"], report.get("route")) == (16, 1, route)
+        assert (report["name"], report["declared_members"], report["after"]) == ("Setup", count, after)
+        assert report["usable"] == (exit_code == 0) and report["next_after"] == next_after
+        assert [(row["slot"], row["parameter_instance"]) for row in report["members"]] == members
+        if case == "malformed":
+            rows = {row["path"]["attribute"]: row for row in report["results"]}
+            assert rows[4]["data_hex"] == "00 00" and "nonzero" in rows[4]["decode_error"]
+            assert rows[5]["data_hex"] == "12" and "two-byte UINT" in rows[5]["decode_error"]
+            assert rows[6]["general_status"] == 0x14
+        if case == "bad-count":
+            row = report["results"][1]
+            assert row["data_hex"] == "03" and "two-byte UINT" in row["decode_error"]
+    for args, error in ((["0"], b"nonzero instance"), (["1", "65536"], b"Member cursor")):
+        invalid = subprocess.run([exe, "parameter-group", LOCAL, LOCAL, *args],
+                                 capture_output=True, timeout=5, creationflags=NO_WINDOW)
+        assert invalid.returncode == 1 and error in invalid.stderr
+    print("Parameter groups passed ordered member discovery, routed paging, full-width slots, and malformed replies.")
+
+
 def check_parameter_info(exe, root):
     for case, route, exit_code in (
         ("standard", None, 0),
@@ -1725,6 +1767,7 @@ def main():
     check_connection_data(exe, root)
     check_qos_info(exe, root)
     check_parameter_info(exe, root)
+    check_parameter_group(exe, root)
     check_assembly_info(exe, root)
     check_profile_assemblies(exe, root)
     check_list_services(exe, root)

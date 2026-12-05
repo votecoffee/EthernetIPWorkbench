@@ -755,6 +755,48 @@ def time_sync_reply(cip, mode, report):
     return bytes.fromhex("8E 00 00 00") + values[attribute]
 
 
+def parameter_group_reply(cip, mode, report):
+    route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
+    assert route in (b"", b"\x01\x03") and message[0] == 0x0E
+    assert message[1] * 2 == len(message) - 2 and message[2:6] == bytes.fromhex("20 10 24 01")
+    if message[6] == 0x30:
+        assert len(message) == 8
+        attribute = message[7]
+    else:
+        assert message[6:8] == b"\x32\x00" and len(message) == 12
+        attribute, = struct.unpack("<I", message[8:])
+        assert attribute == 65537
+    report["route_hex"] = route.hex()
+    report.setdefault("parameter_group_attributes", []).append(attribute)
+    if attribute == 1:
+        return bytes.fromhex("8E 00 00 00") + b"\x05Setup"
+    count = {
+        "parameter-group-long": 35,
+        "parameter-group-top": 65535,
+        "parameter-group-empty": 0,
+        "parameter-group-malformed": 4,
+    }.get(mode, 3)
+    if attribute == 2:
+        payload = b"\x03" if mode == "parameter-group-bad-count" else struct.pack("<H", count)
+        return bytes.fromhex("8E 00 00 00") + payload
+    slot = attribute - 2
+    assert slot <= count
+    if mode == "parameter-group-malformed":
+        return {
+            1: bytes.fromhex("8E 00 00 00 07 00"),
+            2: bytes.fromhex("8E 00 00 00 00 00"),
+            3: bytes.fromhex("8E 00 00 00 12"),
+            4: bytes.fromhex("8E 00 14 00"),
+        }[slot]
+    if mode == "parameter-group-long":
+        member = 257 if slot == 33 else 100 + slot
+    elif mode == "parameter-group-top":
+        member = 65535
+    else:
+        member = (7, 257, 7)[slot - 1]
+    return bytes.fromhex("8E 00 00 00") + struct.pack("<H", member)
+
+
 def parameter_info_reply(cip, mode, report):
     route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
     path = bytes.fromhex("0E 03 20 0F 24 01 30" if mode == "parameter-info-stub"
@@ -1029,6 +1071,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
         "connection-data": connection_data_reply,
         "qos-info": qos_info_reply,
         "parameter-info": parameter_info_reply,
+        "parameter-group": parameter_group_reply,
         "assembly-info": assembly_info_reply,
         "profile-assemblies": profile_assemblies_reply,
         "object-list": object_list_reply,
@@ -1448,6 +1491,8 @@ def main():
         "connection-data-unsupported", "connection-data-not-found",
         "qos-info", "qos-info-optional", "qos-info-malformed",
         "parameter-info", "parameter-info-stub", "parameter-info-encoded-type",
+        "parameter-group", "parameter-group-long", "parameter-group-top", "parameter-group-empty",
+        "parameter-group-malformed", "parameter-group-bad-count", "parameter-group-gui",
         "parameter-info-malformed", "parameter-info-wrong-type-width", "parameter-info-real",
         "assembly-info", "assembly-info-size-unsupported", "assembly-info-data-unsupported",
         "assembly-info-malformed", "assembly-info-empty",
@@ -1511,6 +1556,7 @@ def main():
             "instance-list-gui": ("instance-list", "instance-list"),
             "lldp-neighbor-gui": ("lldp-neighbor", "lldp-neighbor"),
             "file-info-gui": ("file-info", "file-info"),
+            "parameter-group-gui": ("parameter-group-long", "parameter-group-long", "parameter-info"),
             "file-upload-gui": ("file-info", "file-info-upload", "file-upload-compressed"),
             "explicit-write-gui": ("explicit-write-review", "explicit-write-review", "explicit-write-readback"),
             "explicit-write-gui-current": ("explicit-write-review", "explicit-write-review", "explicit-write-current"),

@@ -259,6 +259,17 @@ Compare the reported synchronization state, PTP domain, and grandmaster identity
 
 The CLI report puts decoded fields under `time_sync` and retains every raw reply, CIP rejection, and decode error. A reported `false` synchronization flag or an empty port list is a decoded value. A missing or malformed field appears as `null` in the summary. The inspection leaves device clock settings intact.
 
+### Browse a parameter group
+
+In **Explore → Common attributes**, choose **Parameter group**, enter the documented group instance and select **Read parameter group**. If the adapter supports **Find instances**, use it on class `0x10` to look for group instances. Select a member row to populate its Parameter Object address. Select **Read parameter info** to read that parameter.
+
+~~~powershell
+.\target\release\eipmaster-cli.exe parameter-group 192.0.2.10 192.0.2.11 1 --route 1/3
+.\target\release\eipmaster-cli.exe parameter-group 192.0.2.10 192.0.2.11 1 32 --route 1/3
+~~~
+
+Each page reads the name, count and up to 32 member slots on one registered explicit session. **Next members** or the JSON `next_after` cursor continues after the last slot of a complete page. The cursor counts slots from 1. Use the reported `parameter_instance` as the instance for `parameter-info`. Slot order and repeated IDs are preserved. Sequence and count may change across separate page requests. An incomplete page keeps good entries, raw replies and CIP errors and returns CLI exit code 1. [Rockwell EtherNet/IP Parameter Group Object](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/280e-um001_-en-p.pdf#page=313)
+
 ### Inspect a device parameter
 
 In **Explore → Common attributes**, choose **Parameter · Value**, enter the documented nonzero parameter instance, and select **Read parameter info**. Select a saved routed read first or enter the route in Explore when the parameter is on a device behind a bridge.

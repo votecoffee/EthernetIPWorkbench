@@ -391,6 +391,24 @@ impl super::QosInfo {
     }
 }
 
+impl super::ParameterGroupPage {
+    pub fn report_json(&self) -> Result<String, String> {
+        let mut document = instance_document(
+            &self.batch,
+            super::PARAMETER_GROUP_CLASS,
+            self.instance,
+            self.route.as_ref(),
+        )?;
+        document["name"] = json!(self.name());
+        document["declared_members"] = json!(self.declared_members());
+        document["after"] = json!(self.after);
+        document["members"] = json!(self.members().collect::<Vec<_>>());
+        document["next_after"] = json!(self.next_after());
+        document["usable"] = json!(self.is_usable());
+        serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
+    }
+}
+
 impl super::ParameterInfo {
     pub fn report_json(&self) -> Result<String, String> {
         let mut document = instance_document(

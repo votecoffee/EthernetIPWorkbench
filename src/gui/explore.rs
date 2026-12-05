@@ -4,10 +4,10 @@ use assembly_scanner::{
     explicit::{
         self, AssemblyInfo, AttributeListReport, AttributeWrite, Class3Size, ClassInfo,
         ConnectionDataReport, DlrParticipantReport, DlrReport, FileObjectReport, InstancePage,
-        LinkInfo, LldpManagementReport, LldpNeighborReport, ManagerInfo, ObjectList, ParameterInfo,
-        PortInfo, ProfileAssemblyCheck, QosInfo, ReadPath, Reader, Route, SavedRead, SavedReadMode,
-        SavedReadReport, TcpIpInfo, TimeSyncReport, WriteCurrentCheck, WriteInspection,
-        WriteOutcome, WriteReport,
+        LinkInfo, LldpManagementReport, LldpNeighborReport, ManagerInfo, ObjectList,
+        ParameterGroupPage, ParameterInfo, PortInfo, ProfileAssemblyCheck, QosInfo, ReadPath,
+        Reader, Route, SavedRead, SavedReadMode, SavedReadReport, TcpIpInfo, TimeSyncReport,
+        WriteCurrentCheck, WriteInspection, WriteOutcome, WriteReport,
     },
 };
 use std::sync::Arc;
@@ -22,6 +22,7 @@ mod file_object;
 mod instances;
 mod lldp_management;
 mod object_list;
+mod parameter_group;
 mod receipt;
 mod services;
 mod time_sync;
@@ -65,6 +66,7 @@ enum Response {
     ManagerInfo(ManagerInfo),
     QosInfo(QosInfo),
     ParameterInfo(ParameterInfo),
+    ParameterGroup(ParameterGroupPage),
     AssemblyInfo(AssemblyInfo),
     ProfileAssemblies(ProfileAssemblyCheck),
     Batch(SavedReadReport),
@@ -125,6 +127,7 @@ pub(super) struct Explorer {
     manager_info: Option<ManagerInfo>,
     qos_info: Option<QosInfo>,
     parameter_info: Option<ParameterInfo>,
+    parameter_group: Option<ParameterGroupPage>,
     assembly_info: Option<AssemblyInfo>,
     profile_assemblies: Option<ProfileAssemblyCheck>,
     batch_mode: SavedReadMode,
@@ -181,6 +184,7 @@ impl Default for Explorer {
             manager_info: None,
             qos_info: None,
             parameter_info: None,
+            parameter_group: None,
             assembly_info: None,
             profile_assemblies: None,
             batch_mode: SavedReadMode::default(),
@@ -259,6 +263,7 @@ impl Explorer {
             Ok(Ok(Response::ManagerInfo(info))) => self.manager_info = Some(info),
             Ok(Ok(Response::QosInfo(info))) => self.qos_info = Some(info),
             Ok(Ok(Response::ParameterInfo(info))) => self.parameter_info = Some(info),
+            Ok(Ok(Response::ParameterGroup(page))) => self.parameter_group = Some(page),
             Ok(Ok(Response::AssemblyInfo(info))) => self.assembly_info = Some(info),
             Ok(Ok(Response::ProfileAssemblies(check))) => self.profile_assemblies = Some(check),
             Ok(Ok(Response::Batch(batch))) => self.saved_batch = Some(Arc::new(batch)),
@@ -520,6 +525,14 @@ impl Device {
                             explicit::ASSEMBLY_CLASS,
                             u32::from(self.settings.input_instance),
                             3,
+                        );
+                    }
+                    if ui.selectable_label(false, "Parameter group").clicked() {
+                        explorer.load_preset(
+                            "Parameter group name",
+                            explicit::PARAMETER_GROUP_CLASS,
+                            1,
+                            1,
                         );
                     }
                     if ui.selectable_label(false, "Parameter · Value").clicked() {
@@ -801,6 +814,7 @@ impl Device {
         if let Some(info) = &explorer.qos_info {
             class_info::show_qos(ui, info);
         }
+        explorer.show_parameter_group(ui, &self.device, local.as_ref().ok().copied());
         if let Some(info) = &explorer.parameter_info {
             class_info::show_parameter(ui, info);
         }

@@ -85,6 +85,11 @@ impl Explorer {
                 "Read 802.1Q tagging and DSCP settings reported by the selected QoS instance.",
                 Self::read_qos_info,
             ),
+            Ok(explicit::PARAMETER_GROUP_CLASS) => (
+                "Read parameter group",
+                "Read the group's name, member count and first page of parameter instances.",
+                Self::read_parameter_group,
+            ),
             Ok(explicit::PARAMETER_CLASS) => (
                 "Read parameter info",
                 "Read the selected parameter's value, units and limits.",

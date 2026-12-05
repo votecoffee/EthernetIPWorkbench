@@ -33,6 +33,7 @@ mod lldp_neighbor;
 mod manager_info;
 mod multiple;
 mod object_list;
+mod parameter_group;
 mod parameter_info;
 mod port_info;
 mod profile_assemblies;
@@ -86,6 +87,10 @@ pub use lldp_neighbor::{
 pub use manager_info::{CONNECTION_MANAGER_CLASS, ManagerInfo, read_manager_info};
 pub use multiple::run_saved_reads_packet;
 pub use object_list::{ObjectList, read_object_list};
+pub use parameter_group::{
+    PARAMETER_GROUP_CLASS, PARAMETER_GROUP_PAGE_SIZE, ParameterGroupMember, ParameterGroupPage,
+    read_parameter_group,
+};
 pub use parameter_info::{PARAMETER_CLASS, ParameterInfo, read_parameter_info};
 pub use port_info::{PORT_OBJECT_CLASS, PortInfo, read_port_info};
 pub use profile_assemblies::{AssemblySizeCheck, ProfileAssemblyCheck, check_profile_assemblies};
@@ -182,6 +187,7 @@ impl ReadPath {
                     (CONNECTION_MANAGER_CLASS, 1..) => manager_info::decode(attribute, bytes),
                     (QOS_CLASS, 1..) => qos_info::decode(attribute, bytes),
                     (PARAMETER_CLASS, 1..) => parameter_info::decode(attribute, bytes),
+                    (PARAMETER_GROUP_CLASS, 1..) => Some(parameter_group::decode(attribute, bytes)),
                     (ASSEMBLY_CLASS, 1..) => assembly_info::decode(attribute, bytes),
                     _ => None,
                 };

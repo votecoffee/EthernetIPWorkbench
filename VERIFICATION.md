@@ -835,6 +835,12 @@ The Windows loopback fixture verified eight Get_Attribute_Single reads on one re
 
 Pinned Windows OpENer returned CIP status `0x14` for all eight optional attributes. The CLI retained those rejections and returned exit code 1. Positive counter decoding was verified with the synthetic fixture. Physical-device testing remains open. [Pinned OpENer Connection Manager implementation](https://github.com/EIPStackGroup/OpENer/blob/0e1ab7ee5c272950c0dc8daf7793008d7a518912/source/src/cip/cipconnectionmanager.c)
 
+## CIP Parameter Group browsing
+
+The Windows loopback fixture verified one registered explicit session per page. A 35-member group returned 32 slots, then the final three over the same route. A separate check read the last UINT slot using a 32-bit logical attribute ID. Direct reads preserved the order and repeated parameter IDs. Empty groups, an out-of-range cursor, malformed counts, zero or incorrectly sized member IDs, and a rejected slot retained distinct outcomes. The headless GUI selected parameter 257 from the second page, read its value over the same route, and preserved the saved requests.
+
+Pinned Windows OpENer returned CIP status `0x05` for the absent Parameter Group Object. The CLI retained both rejections and reported no declared count. Positive group replies were simulated. Physical Parameter Group acceptance remains open. [Rockwell EtherNet/IP Parameter Group Object](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/280e-um001_-en-p.pdf#page=313)
+
 ## CIP Parameter Object inspection
 
 The Windows loopback fixture verified twelve Get_Attribute_Single requests on one registered session. Direct reads covered a 16-bit instance ID, INT and REAL values and bounds, and an encoded type whose value remained raw. The routed stub returned its current value and rejected the optional text and limits. Tests retained malformed text, mismatched link-path length, and values that disagreed with either the declared size or scalar width. The headless Explore test displayed a routed value and optional CIP rejection while preserving the saved reads.

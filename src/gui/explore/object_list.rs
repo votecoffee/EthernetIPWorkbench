@@ -43,6 +43,8 @@ fn class_name(class: u32) -> &'static str {
         1 => "Identity",
         2 => "Message Router",
         explicit::ASSEMBLY_CLASS => "Assembly",
+        explicit::PARAMETER_CLASS => "Parameter",
+        explicit::PARAMETER_GROUP_CLASS => "Parameter Group",
         explicit::CONNECTION_MANAGER_CLASS => "Connection Manager",
         explicit::DLR_CLASS => "Device Level Ring",
         explicit::FILE_OBJECT_CLASS => "File Object",
