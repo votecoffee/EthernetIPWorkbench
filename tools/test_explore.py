@@ -9,7 +9,7 @@ import struct
 import subprocess
 import tomllib
 
-from loopback_adapter import sockaddr
+from loopback_adapter import file_upload_payload, sockaddr
 from test_cli import NO_WINDOW, PROFILE, with_adapter
 
 LOCAL = "127.0.0.1"
@@ -528,6 +528,57 @@ def check_link_port_details(exe, root):
                 ],
             }
     print("Ethernet Link port details passed direct and routed reads, two label formats, and malformed replies.")
+
+
+def check_file_upload(exe, root):
+    for case, route, error in (
+        ("direct", None, None), ("single", None, None), ("exact", None, None),
+        ("rollover", None, None), ("compressed", "1/3", None),
+        ("oversize", None, "exceeds the 2097152-byte limit"),
+        ("changed-size", None, "changed from"),
+        ("rejected", "1/3", "CIP target rejected read"),
+        ("wrong-sequence", None, "has sequence 2, expected 1"),
+        ("bad-checksum", None, "checksum mismatch"),
+    ):
+        path = root / f"fetched-{case}.bin"
+        command = [exe, "fetch-file", LOCAL, LOCAL, "0xC8", path]
+        if route:
+            command.extend(("--route", route))
+        mode = "file-upload" if case == "direct" else f"file-upload-{case}"
+        result, peer = with_adapter(root, f"fetch-{case}", command, mode, encoding="utf-8", timeout=45)
+        assert peer["registrations"] == 1 and peer["unregistered"] and not peer["forward_close"]
+        assert peer["route_hex"] == ("0103" if route else "")
+        assert peer["file_upload_attributes"] == ([6] if case == "oversize" else [6, 11])
+        if error:
+            assert result.returncode == 1 and not result.stdout and error in result.stderr, (result.stdout, result.stderr)
+            assert not path.exists()
+            if case == "oversize":
+                assert "file_upload_initiated" not in peer
+            if case == "changed-size":
+                assert peer["file_upload_initiated"] and "file_upload_requests" not in peer
+            if case in ("wrong-sequence", "rejected"):
+                assert peer["file_upload_requests"] == [0, 1]
+            (root / f"fetch-{case}.stderr.txt").write_text(result.stderr, encoding="utf-8")
+            continue
+        assert result.returncode == 0 and not result.stderr, (result.stdout, result.stderr)
+        (root / f"fetch-{case}.json").write_text(result.stdout, encoding="utf-8")
+        report = json.loads(result.stdout)
+        file = report["file"]
+        expected = file_upload_payload(mode)
+        assert path.read_bytes() == expected and Path(report["saved_path"]) == path
+        assert (file["instance"], file["size_bytes"], file["route"]) == (200, len(expected), route)
+        assert file["checksum_word"] == (-sum(expected)) & 0xFFFF
+        assert file["encoding_format"] == (None if case == "exact" else int(case == "compressed"))
+        assert file["transfer_packets"] == len(expected) // file["negotiated_block_bytes"] + 1
+        assert peer["file_upload_requests"] == [index & 0xFF for index in range(file["transfer_packets"])]
+        if case == "rollover":
+            assert file["transfer_packets"] == 257
+    path = root / "existing.eds"
+    path.write_bytes(b"original")
+    command = [exe, "fetch-file", LOCAL, LOCAL, "0xC8", path]
+    result = subprocess.run(command, capture_output=True, timeout=5, creationflags=NO_WINDOW)
+    assert result.returncode == 1 and b"Output already exists" in result.stderr and path.read_bytes() == b"original"
+    print("File upload passed sequence wrap, checksum, raw compression, routing, and create-new validation.")
 
 
 def check_file_object(exe, root):
@@ -1575,6 +1626,7 @@ def main():
     check_lldp_neighbor(exe, root)
     check_lldp_management(exe, root)
     check_file_object(exe, root)
+    check_file_upload(exe, root)
     check_dlr_info(exe, root)
     check_dlr_participants(exe, root)
     check_dlr_paging(exe, root)

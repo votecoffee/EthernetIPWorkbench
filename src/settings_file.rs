@@ -206,10 +206,12 @@ impl Workspace {
 }
 
 pub fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    write_new_bytes(path, text.as_bytes())
+}
+
+pub(crate) fn write_new_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    let result = file
-        .write_all(text.as_bytes())
-        .and_then(|_| file.sync_all());
+    let result = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
     if result.is_err() {
         let _ = fs::remove_file(path);

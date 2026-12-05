@@ -58,6 +58,7 @@ Usage:
   eipmaster-cli lldp-neighbor <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli lldp-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli file-info <adapter-or-bridge-ipv4> <local-ipv4> <instance-or-0-for-directory> [--route <port/link/...>]
+  eipmaster-cli fetch-file <adapter-or-bridge-ipv4> <local-ipv4> <instance> <new-output-file> [--route <port/link/...>]
   eipmaster-cli dlr-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--supervisor-details] [--route <port/link/...>]
   eipmaster-cli dlr-participants <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--paged] [--route <port/link/...>]
   eipmaster-cli time-sync-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
@@ -295,6 +296,34 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             )?;
             println!("{}", report.report_json()?);
             Ok(report.is_usable())
+        }
+        [command, adapter, local, instance, destination, options @ ..]
+            if command == "fetch-file" =>
+        {
+            let path = Path::new(destination);
+            if path.as_os_str().is_empty() {
+                return Err("Select a new output file".into());
+            }
+            match fs::symlink_metadata(path) {
+                Ok(_) => return Err(format!("Output already exists at {}", path.display())),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("{}: {error}", path.display())),
+            }
+            let (adapter, local, route) = explicit_endpoint(adapter, local, options)?;
+            let file = explicit::read_file_content(
+                adapter,
+                local,
+                explicit::parse_id(&instance.to_string_lossy())?,
+                route,
+            )?;
+            file.save_new(path)?;
+            let report =
+                serde_json::json!({"saved_path": path.display().to_string(), "file": file.summary});
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+            );
+            Ok(true)
         }
         [command, adapter, local, instance, options @ ..] if command == "file-info" => {
             let (adapter, local, route) = explicit_endpoint(adapter, local, options)?;

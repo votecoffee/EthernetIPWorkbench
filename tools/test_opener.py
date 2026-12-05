@@ -531,6 +531,7 @@ def check_lldp_management_unavailable(cli, adapter, root):
 def check_file_object(cli, adapter, eds, root):
     root.mkdir()
     reports = []
+    output = root / "retrieved.eds"
     with run_adapter(adapter, root):
         for instance in ("0", "0xC8"):
             result = subprocess.run([cli, "file-info", ADAPTER, "127.0.0.1", instance],
@@ -538,6 +539,11 @@ def check_file_object(cli, adapter, eds, root):
             (root / f"file-{instance}.json").write_bytes(result.stdout)
             assert result.returncode == 0 and not result.stderr, (result.stdout, result.stderr)
             reports.append(json.loads(result.stdout))
+        result = subprocess.run([cli, "fetch-file", ADAPTER, "127.0.0.1", "0xC8", output],
+                                capture_output=True, timeout=40, creationflags=subprocess.CREATE_NO_WINDOW)
+        (root / "upload.json").write_bytes(result.stdout)
+        assert result.returncode == 0 and not result.stderr, (result.stdout, result.stderr)
+        upload = json.loads(result.stdout)["file"]
     directory, report = reports
     entry, = directory["directory"]
     assert (directory["class"], directory["instance"], entry["instance"]) == (0x37, 0, 200)
@@ -547,7 +553,12 @@ def check_file_object(cli, adapter, eds, root):
     data = eds.read_bytes()
     assert file["size_bytes"] == len(data) and file["checksum_word"] == (-sum(data)) & 0xFFFF
     assert (file["state_code"], file["access_rule"], file["encoding_format"]) == (2, 1, 0)
-    print(f"OpENer File Object advertised the EDS at instance 200 with {len(data)} bytes and the expected checksum.")
+    assert output.read_bytes() == data
+    assert (upload["size_bytes"], upload["checksum_word"]) == (len(data), file["checksum_word"])
+    assert upload["transfer_packets"] > 1 and upload["encoding_format"] == 0
+    imported = call(cli, root, "retrieved-profiles", "eds", output)
+    assert any(profile["id"] == "Connection2" for profile in imported["profiles"])
+    print(f"OpENer uploaded and verified {len(data)} source EDS bytes in {upload['transfer_packets']} packets.")
 
 
 def check_dlr_info(cli, adapter, root):

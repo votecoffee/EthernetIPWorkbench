@@ -59,6 +59,8 @@ enum Response {
     DlrInfo(DlrReport),
     DlrParticipants(DlrParticipantReport),
     FileObject(FileObjectReport),
+    RetrievedFile(Arc<explicit::DeviceFile>),
+    SavedDeviceFile(PathBuf),
     TimeSync(TimeSyncReport),
     ManagerInfo(ManagerInfo),
     QosInfo(QosInfo),
@@ -115,6 +117,7 @@ pub(super) struct Explorer {
     dlr_participants: Option<DlrParticipantReport>,
     file_directory: Option<FileObjectReport>,
     file_info: Option<FileObjectReport>,
+    file_retrieval: file_object::Retrieval,
     dlr_participants_paged: bool,
     dlr_supervisor_details: bool,
     time_sync: Option<TimeSyncReport>,
@@ -169,6 +172,7 @@ impl Default for Explorer {
             dlr_participants: None,
             file_directory: None,
             file_info: None,
+            file_retrieval: file_object::Retrieval::default(),
             dlr_participants_paged: false,
             dlr_supervisor_details: false,
             time_sync: None,
@@ -246,6 +250,8 @@ impl Explorer {
                 self.file_directory = Some(info);
             }
             Ok(Ok(Response::FileObject(info))) => self.file_info = Some(info),
+            Ok(Ok(Response::RetrievedFile(file))) => self.file_retrieval.file = Some(file),
+            Ok(Ok(Response::SavedDeviceFile(path))) => self.file_retrieval.saved_path = Some(path),
             Ok(Ok(Response::TimeSync(info))) => self.time_sync = Some(info),
             Ok(Ok(Response::ManagerInfo(info))) => self.manager_info = Some(info),
             Ok(Ok(Response::QosInfo(info))) => self.qos_info = Some(info),
@@ -773,7 +779,12 @@ impl Device {
         if let Some(info) = &explorer.dlr_participants {
             dlr_participants::show(ui, info);
         }
-        explorer.show_file_objects(ui, &self.device, local.as_ref().ok().copied());
+        explorer.show_file_objects(
+            ui,
+            &self.device,
+            local.as_ref().ok().copied(),
+            &self.preferences.directory,
+        );
         if let Some(info) = &explorer.time_sync {
             time_sync::show(ui, info);
         }

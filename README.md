@@ -123,6 +123,8 @@ Select **Check profile assembly sizes** in Explore, or run `check-assemblies <se
 
 Choose **Common attributes → Device file directory** to find files advertised by a supporting device, including its embedded EDS. Select an entry and read its reported size, revision, checksum word, and encoding. Use `file-info` to export the directory or metadata. [Device file inspection](docs/OPERATIONS.md#inspect-device-hosted-files)
 
+Use **Retrieve device file** and **Save verified file**, or the `fetch-file` CLI command, to save a byte-for-byte copy after the upload passes length and checksum checks. A plain EDS can then be opened through the existing EDS import. [Device file retrieval](docs/OPERATIONS.md#retrieve-a-device-file)
+
 Use **Stage attribute write** in Explore to review and send a documented Set_Attribute_Single request. Enter hex or select **Enter typed value** to preview the encoded bytes. The CLI `write-attribute` previews the address, route and bytes offline and accepts typed entry with `--type`. Sending requires the reviewed device identity, including its serial number. For a readable attribute, **Require current value** or `--expect-current` checks the bytes before sending. **Read back after write** or `--readback` checks the returned bytes after acknowledgment. [Review and send an attribute write](docs/OPERATIONS.md#review-and-send-an-attribute-write)
 
 Choose **Use Class 3** in the write review or pass `write-attribute --connected` for a device that requires connected explicit messaging. Identity verification, the write, and any value checks share the direct or routed Class 3 connection. The result reports Forward_Close separately. [Class 3 attribute writes](docs/OPERATIONS.md#send-a-class-3-attribute-write)

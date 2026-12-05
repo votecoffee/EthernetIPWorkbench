@@ -1535,6 +1535,54 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires file-upload-gui fixture and EIP_DEVICE_FILE_TEST_DIRECTORY"]
+    fn explore_retrieves_verifies_and_saves_the_selected_file() {
+        let output = PathBuf::from(std::env::var_os("EIP_DEVICE_FILE_TEST_DIRECTORY").unwrap());
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.0);
+        let size = egui::vec2(1240.0, 1450.0);
+        let mut device = explore_device(&[("Serial through bridge", 6, Some("1/3"))]);
+        device.preferences.directory = output.to_string_lossy().into_owned();
+        let saved = device.snapshot();
+        click(&mut device, &ctx, size, "Saved reads");
+        click(&mut device, &ctx, size, "Serial through bridge");
+        click(&mut device, &ctx, size, "Common attributes");
+        click(&mut device, &ctx, size, "Device file directory");
+        click(&mut device, &ctx, size, "List device files");
+        wait_for_explore(&mut device);
+        click(&mut device, &ctx, size, "Instance 200 · Scale.eds");
+        click(&mut device, &ctx, size, "Read file metadata");
+        wait_for_explore(&mut device);
+        click(&mut device, &ctx, size, "Retrieve device file");
+        wait_for_explore(&mut device);
+        let labels = draw(&mut device, &ctx, size);
+        assert!(
+            labels
+                .iter()
+                .any(|(text, _)| text.contains("verified bytes · Checksum"))
+        );
+        assert!(std::fs::read_dir(&output).unwrap().next().is_none());
+        click(&mut device, &ctx, size, "Save verified file");
+        wait_for_explore(&mut device);
+        let path = std::fs::read_dir(&output)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(
+            path.extension().and_then(|value| value.to_str()),
+            Some("eds")
+        );
+        assert_eq!(
+            std::fs::read(path).unwrap(),
+            b"[File]\r\nDescText = \"Loopback EDS\";\r\n"
+        );
+        assert_eq!(device.snapshot(), saved);
+        assert!(device.connection.is_none());
+    }
+
+    #[test]
     #[ignore = "requires tools/loopback_adapter.py --mode file-info-gui on localhost"]
     fn explore_selects_and_reads_device_file_metadata() {
         let ctx = egui::Context::default();

@@ -336,6 +336,19 @@ Instance 0 reads the directory at attribute 32 of the CIP File Object, class `0x
 
 The viewer decodes localized `STRINGI` names carried as `SHORT_STRING`. The CLI records every language entry and its character set and bytes. An unavailable directory is reported separately from a successful empty directory. Expand **Directory reply** to inspect the bytes returned by the target.
 
+#### Retrieve a device file
+
+After **Read file metadata**, select **Retrieve device file**. Check the endpoint, file instance, byte count, and checksum in the result, then select **Save verified file** to create a dated file in the folder set in **Logging**.
+
+~~~powershell
+.\target\release\eipmaster-cli.exe fetch-file 192.0.2.10 192.0.2.11 0xC8 .local\bench.eds
+.\target\release\eipmaster-cli.exe fetch-file 192.0.2.10 192.0.2.11 0xC8 .local\bench-archive.bin --route 1/3
+~~~
+
+The CLI creates a new file at the chosen path. An existing destination is preserved. It prints the saved path, encoding code, byte count, negotiated block size, packet count, and checksum. Open a plain EDS in the **Device** tab with the usual EDS import. The GUI uses an `.eds` name for instance `0xC8` with binary or ASCII encoding and `.bin` for other copies. Compressed files retain their original bytes for separate extraction.
+
+The transfer uses Initiate_Upload and Upload_Transfer on one registered TCP session. It checks the file size advertised before and during initiation, each transfer number and block length, and the checksum in the final reply. The reader bounds the file at 2 MiB, the exchange at 16,384 transfer packets, and the upload at 30 seconds plus any in-flight request. A read failure leaves the destination untouched. [OpENer File Object implementation](https://github.com/EIPStackGroup/OpENerFileObject/blob/536065602dedf36cc19e1ed57ee5c932d841074c/cipfile.c)
+
 ### Review and send an attribute write
 
 Use the documented writable class, instance and attribute. In **Explore**, enter the address and optional CIP route, and select **Stage attribute write**. Enter space-separated hex or select **Enter typed value**, choose a format, and inspect the encoded bytes. Select **Verify target identity**, then review the device's name and identity, the NIC, address, route and exact bytes before selecting **Send reviewed write**. Changing the value or its encoding clears the prior review. The send checks the full identity on the same registered session that carries the write. [Set_Attribute_Single reference](https://product-help.schneider-electric.com/Machine%20Expert/V2.2/en/EtherNetIP_Services/EtherNetIP_Services/modules/set-attribute-si.html)

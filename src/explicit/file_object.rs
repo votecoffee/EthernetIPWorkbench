@@ -5,7 +5,9 @@ use serde::Serialize;
 use std::{collections::HashSet, net::Ipv4Addr};
 
 mod stringi;
+mod upload;
 pub use stringi::LocalizedFileName;
+pub use upload::{DeviceFile, DeviceFileSummary, read_file_content};
 
 pub const FILE_OBJECT_CLASS: u32 = 0x37;
 pub(super) const DIRECTORY: (u32, &str) = (32, "File directory");

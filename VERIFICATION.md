@@ -847,6 +847,12 @@ The Windows loopback fixture verified a class-level directory request and metada
 
 The independent Windows OpENer fixture enabled the pinned File Object extension. It advertised `EDS.txt` at instance 200 and returned a size of 17,796 bytes. Its checksum word matched the value calculated from the source EDS. Physical File Object acceptance remains open. [Pinned OpENer File Object extension](https://github.com/EIPStackGroup/OpENerFileObject/tree/536065602dedf36cc19e1ed57ee5c932d841074c)
 
+### CIP File Object upload
+
+The Windows loopback fixture verified direct and routed transfers, single-block and multiblock files, 8-bit sequence rollover, an empty final data block, and byte-for-byte preservation of compressed data. Oversize and changed-size replies, a service rejection, a bad sequence and a bad final checksum left no output file. The CLI preserved a pre-existing destination. The headless Explore test retrieved and saved the selected file over its existing route.
+
+The independent Windows OpENer fixture retrieved all 17,796 EDS bytes in 178 transfer packets with a negotiated 100-byte block. The final checksum was `0x95A2`. The saved file matched the source bytes and imported through the existing EDS parser. Physical device-hosted file retrieval remains open. [Pinned OpENer File Object extension](https://github.com/EIPStackGroup/OpENerFileObject/tree/536065602dedf36cc19e1ed57ee5c932d841074c)
+
 ## CIP Assembly size and data inspection
 
 The Windows loopback fixture verified two Get_Attribute_Single requests on one registered session for each inspection. The harness covered equal sizes, a routed mismatch, an unsupported size or data attribute, a malformed size, and a zero-byte data reply. The headless Explore test displayed the routed mismatch, retained the raw three-byte data and preserved the saved requests.

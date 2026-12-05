@@ -398,6 +398,69 @@ def link_info_reply(cip, mode, report):
     return bytes.fromhex("8E 00 00 00") + values[attribute - 1]
 
 
+UPLOAD_TEST_FILE = b'[File]\r\nDescText = "Loopback EDS";\r\n'
+
+
+def file_upload_payload(mode):
+    if mode == "file-upload-rollover":
+        return bytes(range(255)) * 256 + b"last bytes!"
+    if mode == "file-upload-exact":
+        return b"exactlen"
+    if mode == "file-upload-compressed":
+        # Deterministic raw gzip member; the transfer preserves its bytes.
+        return bytes.fromhex("1F 8B 08 00 00 00 00 00 02 03 4B CB CF 07 00 21 65 73 8C 03 00 00 00")
+    return UPLOAD_TEST_FILE
+
+
+def file_upload_reply(cip, mode, report):
+    route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
+    assert route in (b"", b"\x01\x03")
+    report["route_hex"] = route.hex()
+    payload = file_upload_payload(mode)
+    size = (2 * 1024 * 1024 + 1) if mode == "file-upload-oversize" else len(payload)
+    block = 255 if mode == "file-upload-rollover" else 8
+    if mode == "file-upload-single":
+        block = 100
+    if message[0] == 0x0E:
+        assert message[:-1] == bytes.fromhex("0E 03 20 37 24 C8 30")
+        attribute = message[-1]
+        report.setdefault("file_upload_attributes", []).append(attribute)
+        if attribute == 6:
+            return bytes.fromhex("8E 00 00 00") + struct.pack("<I", size)
+        assert attribute == 11 and mode != "file-upload-oversize"
+        if mode == "file-upload-exact":
+            return bytes.fromhex("8E 00 14 00")
+        return bytes.fromhex("8E 00 00 00") + bytes((mode == "file-upload-compressed",))
+    if message[0] == 0x4B:
+        assert message == bytes.fromhex("4B 02 20 37 24 C8 FF") and mode != "file-upload-oversize"
+        report["file_upload_initiated"] = True
+        if mode == "file-upload-changed-size":
+            size += 1
+        return bytes.fromhex("CB 00 00 00") + struct.pack("<IB", size, block)
+    assert message[:-1] == bytes.fromhex("4F 02 20 37 24 C8")
+    assert report["file_upload_initiated"]
+    packets = report.setdefault("file_upload_requests", [])
+    index = len(packets)
+    number = index & 0xFF
+    assert message[-1] == number
+    packets.append(number)
+    if mode == "file-upload-rejected" and index == 1:
+        return bytes.fromhex("CF 00 20 01 06 00")
+    start = index * block
+    chunk = payload[start:start + block]
+    final = len(chunk) < block
+    kind = (4 if index == 0 else 2) if final else (0 if number == 0 else 1)
+    if mode == "file-upload-wrong-sequence" and index == 1:
+        number += 1
+    reply = bytes.fromhex("CF 00 00 00") + bytes((number, kind)) + chunk
+    if final:
+        checksum = (-sum(payload)) & 0xFFFF
+        if mode == "file-upload-bad-checksum":
+            checksum ^= 1
+        reply += struct.pack("<H", checksum)
+    return reply
+
+
 def file_object_reply(cip, mode, report):
     route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
     assert route in (b"", b"\x01\x03")
@@ -446,6 +509,10 @@ def file_object_reply(cip, mode, report):
     if mode == "file-info-malformed":
         values[2] = bytes.fromhex("01 65 6E 67 D5 04 00 00 00")
         values[6] = values[6][:-1]
+    if mode == "file-info-upload":
+        values[6] = struct.pack("<I", len(UPLOAD_TEST_FILE))
+        values[7] = struct.pack("<H", (-sum(UPLOAD_TEST_FILE)) & 0xFFFF)
+        values[11] = bytes(1)
     return bytes.fromhex("8E 00 00 00") + values[attribute]
 
 
@@ -897,6 +964,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
         "lldp-neighbor": lldp_neighbor_reply,
         "lldp-info": lldp_management_reply,
         "file-info": file_object_reply,
+        "file-upload": file_upload_reply,
         "dlr-info": dlr_info_reply,
         "dlr-participants": dlr_participants_reply,
         "dlr-paged": dlr_paged_reply,
@@ -1307,6 +1375,9 @@ def main():
         "lldp-info", "lldp-info-routed", "lldp-info-malformed", "lldp-info-reserved", "lldp-info-wide",
         "file-info", "file-info-empty", "file-info-truncated", "file-info-duplicate", "file-info-unavailable",
         "file-info-partial", "file-info-malformed", "file-info-gui",
+        "file-upload", "file-upload-single", "file-upload-exact", "file-upload-rollover", "file-upload-compressed",
+        "file-upload-oversize", "file-upload-changed-size", "file-upload-rejected", "file-upload-wrong-sequence",
+        "file-upload-bad-checksum", "file-upload-gui",
         "dlr-info", "dlr-info-optional", "dlr-info-empty", "dlr-info-malformed",
         "dlr-participants", "dlr-participants-changed", "dlr-participants-mismatch", "dlr-participants-empty",
         "dlr-participants-malformed", "dlr-participants-rejected", "dlr-participants-no-count",
@@ -1381,6 +1452,7 @@ def main():
             "instance-list-gui": ("instance-list", "instance-list"),
             "lldp-neighbor-gui": ("lldp-neighbor", "lldp-neighbor"),
             "file-info-gui": ("file-info", "file-info"),
+            "file-upload-gui": ("file-info", "file-info-upload", "file-upload"),
             "explicit-write-gui": ("explicit-write-review", "explicit-write-review", "explicit-write-readback"),
             "explicit-write-gui-current": ("explicit-write-review", "explicit-write-review", "explicit-write-current"),
             "class3-write-gui": ("explicit-write-review", "class3-write", "class3-write"),

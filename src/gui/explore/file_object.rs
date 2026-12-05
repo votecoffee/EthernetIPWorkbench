@@ -4,6 +4,9 @@ use super::{
 };
 use explicit::LocalizedFileName;
 
+mod retrieval;
+pub(super) use retrieval::Retrieval;
+
 impl Explorer {
     pub(super) fn read_file_object(&mut self, adapter: &str, local: Option<Ipv4Addr>) {
         match self.inspection_request(adapter, local, &self.instance) {
@@ -27,6 +30,7 @@ impl Explorer {
         ui: &mut Ui,
         adapter: &str,
         local: Option<Ipv4Addr>,
+        output_directory: &str,
     ) {
         if let Some(directory) = &self.file_directory {
             let current =
@@ -57,6 +61,7 @@ impl Explorer {
                 &info.batch,
             );
         }
+        self.show_file_retrieval(ui, adapter, local, output_directory);
     }
 }
 

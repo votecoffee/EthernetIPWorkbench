@@ -67,8 +67,8 @@ pub use dlr_info::{
     DlrReport, DlrStatus, read_dlr_info, read_dlr_participants, read_dlr_participants_paged,
 };
 pub use file_object::{
-    FILE_OBJECT_CLASS, FileDirectoryEntry, FileMetadata, FileObjectReport, LocalizedFileName,
-    read_file_object,
+    DeviceFile, DeviceFileSummary, FILE_OBJECT_CLASS, FileDirectoryEntry, FileMetadata,
+    FileObjectReport, LocalizedFileName, read_file_content, read_file_object,
 };
 pub use instances::{INSTANCE_PAGE_SIZE, InstanceIds, InstancePage, find_instances_page};
 pub use link_info::{
