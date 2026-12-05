@@ -445,6 +445,9 @@ impl super::ParameterInfo {
             self.route.as_ref(),
         )?;
         document["link_path_size_matches"] = json!(self.link_path_size_matches());
+        if let Some(scaling) = self.scaling() {
+            document["scaling"] = json!(scaling);
+        }
         if let Some(rows) = document["results"].as_array_mut() {
             for (row, result) in rows.iter_mut().zip(&self.batch.results) {
                 let Some(attribute) = result.request.path.attribute else {

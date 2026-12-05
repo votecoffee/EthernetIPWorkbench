@@ -23,6 +23,7 @@ mod instances;
 mod lldp_management;
 mod object_list;
 mod parameter_group;
+mod parameter_info;
 mod receipt;
 mod services;
 mod time_sync;
@@ -127,6 +128,7 @@ pub(super) struct Explorer {
     manager_info: Option<ManagerInfo>,
     qos_info: Option<QosInfo>,
     parameter_info: Option<ParameterInfo>,
+    parameter_scaling: bool,
     parameter_group: Option<parameter_group::Report>,
     parameter_group_all: bool,
     assembly_info: Option<AssemblyInfo>,
@@ -185,6 +187,7 @@ impl Default for Explorer {
             manager_info: None,
             qos_info: None,
             parameter_info: None,
+            parameter_scaling: false,
             parameter_group: None,
             parameter_group_all: false,
             assembly_info: None,
@@ -817,9 +820,7 @@ impl Device {
             class_info::show_qos(ui, info);
         }
         explorer.show_parameter_group(ui, &self.device, local.as_ref().ok().copied());
-        if let Some(info) = &explorer.parameter_info {
-            class_info::show_parameter(ui, info);
-        }
+        explorer.show_parameter_info(ui, &self.device, local.as_ref().ok().copied());
         if let Some(info) = &explorer.assembly_info {
             class_info::show_assembly(ui, info);
         }

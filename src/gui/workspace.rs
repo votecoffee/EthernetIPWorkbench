@@ -1454,6 +1454,49 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode parameter-info-scaling-gui on localhost"]
+    fn explore_reads_scaling_and_opens_its_linked_parameter() {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.0);
+        let size = egui::vec2(1240.0, 1500.0);
+        let mut device = explore_device(&[("Serial through bridge", 6, Some("1/3"))]);
+        let saved = device.snapshot();
+        click(&mut device, &ctx, size, "Saved reads");
+        click(&mut device, &ctx, size, "Serial through bridge");
+        click(&mut device, &ctx, size, "Common attributes");
+        click(&mut device, &ctx, size, "Parameter · Value");
+        click(&mut device, &ctx, size, "Include scaling metadata");
+        click(&mut device, &ctx, size, "Read parameter info");
+        wait_for_explore(&mut device);
+        click(&mut device, &ctx, size, "Parameter scaling");
+        let labels = draw(&mut device, &ctx, size);
+        for expected in [
+            "Value · -42",
+            "Offset word · 0xFFF6",
+            "Multiplier source · Parameter 300",
+            "Route 1/3",
+        ] {
+            assert!(
+                labels.iter().any(|(text, _)| text == expected),
+                "{expected}"
+            );
+        }
+        click(&mut device, &ctx, size, "Multiplier source · Parameter 300");
+        assert!(!device.explorer.busy());
+        click(&mut device, &ctx, size, "Read parameter info");
+        wait_for_explore(&mut device);
+        let labels = draw(&mut device, &ctx, size);
+        assert!(
+            labels
+                .iter()
+                .any(|(text, _)| text == "Parameter instance 300")
+        );
+        assert!(labels.iter().any(|(text, _)| text == "Value · 17"));
+        assert_eq!(device.snapshot(), saved);
+        assert!(device.connection.is_none());
+    }
+
+    #[test]
     #[ignore = "requires tools/loopback_adapter.py --mode parameter-info-stub on localhost"]
     fn explore_reads_parameter_metadata_and_value_over_a_route() {
         let ctx = egui::Context::default();

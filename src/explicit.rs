@@ -91,7 +91,10 @@ pub use parameter_group::{
     PARAMETER_GROUP_CLASS, PARAMETER_GROUP_PAGE_SIZE, ParameterGroupContents, ParameterGroupMember,
     ParameterGroupPage, ParameterGroupSnapshot, read_parameter_group, read_parameter_group_all,
 };
-pub use parameter_info::{PARAMETER_CLASS, ParameterInfo, read_parameter_info};
+pub use parameter_info::{
+    PARAMETER_CLASS, ParameterInfo, ParameterScaling, ScalingFlags, read_parameter_info,
+    read_parameter_info_with_scaling,
+};
 pub use port_info::{PORT_OBJECT_CLASS, PortInfo, read_port_info};
 pub use profile_assemblies::{AssemblySizeCheck, ProfileAssemblyCheck, check_profile_assemblies};
 pub use qos_info::{QOS_CLASS, QosInfo, read_qos_info};

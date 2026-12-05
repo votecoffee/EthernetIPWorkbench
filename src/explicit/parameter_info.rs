@@ -4,6 +4,9 @@ use super::{Route, SavedReadBatch, SavedReadOutcome, batch::read_object_attribut
 use crate::model::{Kind, Selection, hex};
 use std::net::Ipv4Addr;
 
+mod scaling;
+pub use scaling::{ParameterScaling, ScalingFlags};
+
 pub const PARAMETER_CLASS: u32 = 0x0f;
 pub(super) const ATTRIBUTES: &[(u32, &str)] = &[
     (1, "Parameter value"),
@@ -18,6 +21,15 @@ pub(super) const ATTRIBUTES: &[(u32, &str)] = &[
     (10, "Minimum value"),
     (11, "Maximum value"),
     (12, "Default value"),
+    (13, "Scaling multiplier"),
+    (14, "Scaling divisor"),
+    (15, "Scaling base"),
+    (16, "Scaling offset word"),
+    (17, "Multiplier link"),
+    (18, "Divisor link"),
+    (19, "Base link"),
+    (20, "Offset link"),
+    (21, "Decimal precision"),
 ];
 
 pub struct ParameterInfo {
@@ -96,6 +108,26 @@ pub fn read_parameter_info(
     instance: u32,
     route: Option<Route>,
 ) -> Result<ParameterInfo, String> {
+    read_parameter_attributes(adapter, local, instance, route, &ATTRIBUTES[..12])
+}
+
+/// Read the parameter and its optional scaling coefficients and links on one session.
+pub fn read_parameter_info_with_scaling(
+    adapter: Ipv4Addr,
+    local: Ipv4Addr,
+    instance: u32,
+    route: Option<Route>,
+) -> Result<ParameterInfo, String> {
+    read_parameter_attributes(adapter, local, instance, route, ATTRIBUTES)
+}
+
+fn read_parameter_attributes(
+    adapter: Ipv4Addr,
+    local: Ipv4Addr,
+    instance: u32,
+    route: Option<Route>,
+    attributes: &[(u32, &str)],
+) -> Result<ParameterInfo, String> {
     if instance == 0 {
         return Err("Parameter inspection requires a nonzero instance".into());
     }
@@ -105,7 +137,7 @@ pub fn read_parameter_info(
         PARAMETER_CLASS,
         instance,
         route.as_ref(),
-        ATTRIBUTES,
+        attributes,
     )?;
     Ok(ParameterInfo {
         instance,
@@ -138,7 +170,7 @@ pub(super) fn decode(attribute: u32, bytes: &[u8]) -> Option<Result<String, Stri
             Ok(String::from_utf8_lossy(text).into_owned())
         }
         (7..=9, _) => Err("Text length does not match its SHORT_STRING".into()),
-        _ => return None,
+        _ => return scaling::decode(attribute, bytes),
     })
 }
 

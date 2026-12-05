@@ -1242,6 +1242,50 @@ def check_parameter_group(exe, root):
     print("Parameter groups passed ordered member discovery, routed paging, full-width slots, and malformed replies.")
 
 
+def check_parameter_scaling(exe, root):
+    for case, mode, route, exit_code in (
+        ("direct", "parameter-info-scaling", None, 0),
+        ("links", "parameter-info-scaling-links", "1/3", 0),
+        ("unavailable", "parameter-info-scaling-unavailable", None, 0),
+        ("malformed", "parameter-info-scaling-malformed", None, 1),
+    ):
+        instance = 1 if route else 257
+        command = [exe, "parameter-info", LOCAL, LOCAL, str(instance), "--scaling"]
+        if route:
+            command.extend(("--route", route))
+        result, peer = with_adapter(root, f"scaling-{case}", command, mode, encoding="utf-8", timeout=30)
+        assert result.returncode == exit_code and not result.stderr, (result.stdout, result.stderr)
+        assert (peer["registrations"], peer["unregistered"], peer["forward_close"]) == (1, True, False)
+        assert peer["route_hex"] == ("0103" if route else "")
+        assert peer["parameter_attributes"] == list(range(1, 22))
+        report = json.loads(result.stdout)
+        (root / f"scaling-{case}.json").write_text(result.stdout, encoding="utf-8")
+        assert (report["class"], report["instance"], report.get("route")) == (15, instance, route)
+        scaling = report["scaling"]
+        rows = {row["path"]["attribute"]: row for row in report["results"]}
+        assert rows[1]["decoded"] == "-42"
+        if case == "unavailable":
+            assert scaling["flags"] == {"scaling": False, "links": False, "extended_precision": False}
+            assert all(value is None for key, value in scaling.items() if key != "flags")
+            assert all(rows[attr]["general_status"] == 0x14 for attr in range(13, 22))
+            continue
+        assert scaling["flags"] == {"scaling": True, "links": bool(route), "extended_precision": bool(route)}
+        assert (scaling["multiplier"], scaling["base"], scaling["offset_word"]) == (2, 1, 0xFFF6)
+        assert (rows[16]["data_hex"], rows[16]["decoded"]) == ("F6 FF", "0xFFF6")
+        assert scaling["multiplier_link"] == (300 if route else 0)
+        assert rows[17]["decoded"] == ("Parameter 300" if route else "No linked parameter")
+        assert scaling["offset_link"] == (511 if route else 0)
+        assert scaling["divisor_link"] == 0
+        if case == "malformed":
+            assert scaling["divisor"] is None and scaling["decimal_precision"] is None and scaling["base_link"] is None
+            assert rows[14]["data_hex"] == "64" and "two-byte word" in rows[14]["decode_error"]
+            assert rows[21]["data_hex"] == "03 00" and "one-byte USINT" in rows[21]["decode_error"]
+            assert rows[19]["general_status"] == 0x14
+        else:
+            assert (scaling["divisor"], scaling["decimal_precision"], scaling["base_link"]) == (100, 3, 0)
+    print("Parameter scaling passed one-session coefficients, raw offsets, routed links and partial replies.")
+
+
 def check_parameter_info(exe, root):
     for case, route, exit_code in (
         ("standard", None, 0),
@@ -1265,6 +1309,7 @@ def check_parameter_info(exe, root):
         (root / f"param-{case}.json").write_text(result.stdout, encoding="utf-8")
         assert (report["class"], report["instance"], report.get("route")) == (15, instance, route)
         assert report["link_path_size_matches"] == (case != "malformed")
+        assert "scaling" not in report
         rows = {row["path"]["attribute"]: row for row in report["results"]}
         assert rows[3]["data_hex"] == "20 04 24 64 30 03"
         assert rows[4]["decoded"] == "0x0010 · Read only"
@@ -1810,6 +1855,7 @@ def main():
     check_connection_data(exe, root)
     check_qos_info(exe, root)
     check_parameter_info(exe, root)
+    check_parameter_scaling(exe, root)
     check_parameter_group(exe, root)
     check_parameter_group_all(exe, root)
     check_assembly_info(exe, root)

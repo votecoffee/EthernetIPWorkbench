@@ -830,8 +830,12 @@ def parameter_group_reply(cip, mode, report):
 
 def parameter_info_reply(cip, mode, report):
     route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
-    path = bytes.fromhex("0E 03 20 0F 24 01 30" if mode == "parameter-info-stub"
-                         else "0E 04 20 0F 25 00 01 01 30")
+    if mode in ("parameter-info-stub", "parameter-info-scaling-links"):
+        path = bytes.fromhex("0E 03 20 0F 24 01 30")
+    elif mode == "parameter-info-scaling-source":
+        path = bytes.fromhex("0E 04 20 0F 25 00 2C 01 30")
+    else:
+        path = bytes.fromhex("0E 04 20 0F 25 00 01 01 30")
     assert route in (b"", b"\x01\x03") and message[:-1] == path
     attribute = message[-1]
     report["route_hex"] = route.hex()
@@ -853,6 +857,26 @@ def parameter_info_reply(cip, mode, report):
         11: struct.pack("<h", 1000),
         12: struct.pack("<h", 10),
     }
+    if mode.startswith("parameter-info-scaling"):
+        if mode in ("parameter-info-scaling-unavailable", "parameter-info-scaling-source"):
+            if attribute >= 13:
+                return bytes.fromhex("8E 00 14 00")
+            if mode == "parameter-info-scaling-source":
+                data[1] = struct.pack("<h", 17)
+        else:
+            data[4] = struct.pack("<H", 0x0014)
+            for key, value in ((13, 2), (14, 100), (15, 1), (16, 0xFFF6), (17, 0), (18, 0), (19, 0), (20, 0)):
+                data[key] = struct.pack("<H", value)
+            data[21] = b"\x03"
+            if mode == "parameter-info-scaling-links":
+                data[4] = struct.pack("<H", 0x005C)
+                data[17] = struct.pack("<H", 300)
+                data[20] = struct.pack("<H", 511)
+            elif mode == "parameter-info-scaling-malformed":
+                data[14] = b"\x64"
+                data[21] = b"\x03\x00"
+                if attribute == 19:
+                    return bytes.fromhex("8E 00 14 00")
     if mode == "parameter-info-encoded-type":
         data[5] = b"\xc3\x00"
     elif mode == "parameter-info-malformed":
@@ -1523,6 +1547,8 @@ def main():
         "connection-data-unsupported", "connection-data-not-found",
         "qos-info", "qos-info-optional", "qos-info-malformed",
         "parameter-info", "parameter-info-stub", "parameter-info-encoded-type",
+        "parameter-info-scaling", "parameter-info-scaling-links", "parameter-info-scaling-unavailable",
+        "parameter-info-scaling-malformed", "parameter-info-scaling-gui",
         "parameter-group", "parameter-group-long", "parameter-group-top", "parameter-group-empty",
         "parameter-group-malformed", "parameter-group-bad-count", "parameter-group-gui",
         "parameter-group-all", "parameter-group-all-empty", "parameter-group-all-large",
@@ -1594,6 +1620,7 @@ def main():
             "file-info-gui": ("file-info", "file-info"),
             "parameter-group-gui": ("parameter-group-long", "parameter-group-long", "parameter-info"),
             "parameter-group-all-gui": ("parameter-group-all", "parameter-info"),
+            "parameter-info-scaling-gui": ("parameter-info-scaling-links", "parameter-info-scaling-source"),
             "file-upload-gui": ("file-info", "file-info-upload", "file-upload-compressed"),
             "explicit-write-gui": ("explicit-write-review", "explicit-write-review", "explicit-write-readback"),
             "explicit-write-gui-current": ("explicit-write-review", "explicit-write-review", "explicit-write-current"),

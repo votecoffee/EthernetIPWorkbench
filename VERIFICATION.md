@@ -853,6 +853,12 @@ The Windows loopback fixture verified twelve Get_Attribute_Single requests on on
 
 Pinned Windows OpENer returned CIP status `0x05` for the absent Parameter Object and responded to a separate Identity read. Positive parameter replies were simulated. Verification against a physical adapter with a Parameter Object remains open. [ODVA Parameter Object overview](https://www.odva.org/wp-content/uploads/2020/06/PUB00123R1_Common-Industrial_Protocol_and_Family_of_CIP_Networks.pdf#page=23)
 
+### Optional Parameter Object scaling metadata
+
+The Windows loopback fixture verified 21 Get_Attribute_Single requests on one registered session in scaling mode. Direct and routed replies covered coefficients, descriptor flags, four link IDs, decimal precision, and the raw offset word `0xFFF6`. Zero links remained distinct from rejected or malformed fields. Missing optional scaling attributes preserved the raw parameter value. Malformed widths retained their bytes and produced a failing CLI result. The default parameter inspection still passed its 12-attribute regression.
+
+The headless GUI displayed the offset word, opened the multiplier link to parameter 300, and read its value after a separate operator action on the same route. The tests used a simulated adapter. Physical scaling and link verification remains open. [Rockwell Parameter Object attribute table](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/22comm-um004_-en-p.pdf#page=123)
+
 ## CIP Quality of Service settings
 
 The Windows loopback fixture verified eight Get_Attribute_Single requests on one registered session for both direct and routed targets. It decoded a supported tag setting and DSCP values including 0 and 63. It preserved raw replies for an invalid tag value, an out-of-range DSCP code, and a reply with an invalid width. It retained optional target CIP rejections and continued to later attributes. The headless Explore test verified the new Network objects menu and routed QoS results. TCP/IP Interface and Ethernet Link also passed headless tests through the new menu.

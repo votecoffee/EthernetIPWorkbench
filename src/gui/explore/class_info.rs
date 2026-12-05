@@ -94,11 +94,14 @@ impl Explorer {
                     Self::read_parameter_group,
                 )
             }
-            Ok(explicit::PARAMETER_CLASS) => (
-                "Read parameter info",
-                "Read the selected parameter's value, units and limits.",
-                Self::read_parameter_info,
-            ),
+            Ok(explicit::PARAMETER_CLASS) => {
+                ui.checkbox(&mut self.parameter_scaling, "Include scaling metadata");
+                (
+                    "Read parameter info",
+                    "Read the selected parameter's value, units and limits.",
+                    Self::read_parameter_info,
+                )
+            }
             Ok(explicit::ASSEMBLY_CLASS) => (
                 "Read assembly info",
                 "Read the selected assembly's declared size and explicit data.",
@@ -240,17 +243,6 @@ impl Explorer {
         match self.inspection_request(adapter, local, &self.instance) {
             Ok((adapter, local, instance, route)) => self.start(move || {
                 explicit::read_qos_info(adapter, local, instance, route).map(Response::QosInfo)
-            }),
-            Err(error) => self.notice = Some(error),
-        }
-    }
-
-    fn read_parameter_info(&mut self, adapter: &str, local: Option<Ipv4Addr>) {
-        self.parameter_info = None;
-        match self.inspection_request(adapter, local, &self.instance) {
-            Ok((adapter, local, instance, route)) => self.start(move || {
-                explicit::read_parameter_info(adapter, local, instance, route)
-                    .map(Response::ParameterInfo)
             }),
             Err(error) => self.notice = Some(error),
         }
@@ -415,37 +407,6 @@ pub(super) fn show_qos(ui: &mut Ui, info: &QosInfo) {
     );
 }
 
-pub(super) fn show_parameter(ui: &mut Ui, info: &ParameterInfo) {
-    show_inspection_with_details(
-        ui,
-        format!("Parameter instance {}", info.instance),
-        "parameter-info-results",
-        info.route.as_ref(),
-        &info.batch,
-        |ui| {
-            for (attribute, name) in [
-                (1, "Value"),
-                (10, "Minimum"),
-                (11, "Maximum"),
-                (12, "Default"),
-            ] {
-                match info.interpreted_value(attribute) {
-                    Ok(Some(value)) => {
-                        ui.label(format!("{name} · {value}"));
-                    }
-                    Err(error) => {
-                        ui.label(format!("{name} · {error}"));
-                    }
-                    Ok(None) => {}
-                }
-            }
-            if info.link_path_size_matches() == Some(false) {
-                ui.label("Reported link path size differs from the reply length");
-            }
-        },
-    );
-}
-
 pub(super) fn show_assembly(ui: &mut Ui, info: &AssemblyInfo) {
     let mut title = format!("Assembly instance {}", info.instance);
     if info.sizes_match() == Some(false) {
@@ -523,7 +484,7 @@ pub(super) fn show_inspection(
     show_inspection_with_details(ui, title, id, route, inspection, |_| {});
 }
 
-fn show_inspection_with_details(
+pub(super) fn show_inspection_with_details(
     ui: &mut Ui,
     title: String,
     id: &str,

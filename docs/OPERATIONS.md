@@ -291,6 +291,16 @@ The inspection reads attributes 1 through 12 of CIP class `0x0F` with Get_Attrib
 
 The inspector uses recognized one-byte scalar types to decode the value and its bounds. It retains raw bytes for encoded types and checks value widths and the link-path length when the target reports them. Treat numeric results as raw parameter values and use the documented scaling for engineering units. A CLI exit code of 1 indicates a missing value, a malformed reply, or a request failure. Reports preserve available raw data and rejections.
 
+#### Inspect parameter scaling
+
+Enable **Include scaling metadata** before reading the parameter, then expand **Parameter scaling**. This reads optional attributes 13–21 alongside the value and metadata on the same session.
+
+~~~powershell
+.\target\release\eipmaster-cli.exe parameter-info 192.0.2.10 192.0.2.11 257 --scaling --route 1/3
+~~~
+
+The scaling section shows descriptor support flags, multiplier, divisor, base, raw offset word, the four link IDs, and decimal precision. Missing and rejected fields stay distinct from values of zero. Select a nonzero source link when the target advertises scaling links, then select **Read parameter info** for that source. The bridge route stays selected. Use the device's scaling rules to interpret engineering units. The inspector displays the offset word in hex because devices document both signed and unsigned offsets. [Rockwell UINT offset](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/22comm-um004_-en-p.pdf#page=123) [HMS INT offset](https://onlinedocs.hms-networks.com/Test/Anybus/Embedded/CompactCom40/Ethernet-IP/en/cip-objects/parameter-object--0fh-/instance-attributes.html)
+
 ### Inspect Quality of Service settings
 
 In **Explore → Network objects**, choose **Quality of Service · Explicit DSCP** and select **Read QoS settings**. Use instance 1 unless the device documents another nonzero instance. An optional CIP route addresses the device at the end of a known path.

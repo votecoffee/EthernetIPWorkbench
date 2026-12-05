@@ -65,7 +65,7 @@ Usage:
   eipmaster-cli manager-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli connection-data <adapter-or-bridge-ipv4> <local-ipv4> <number|connection-serial:vendor:originator-serial> [--route <port/link/...>]
   eipmaster-cli qos-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
-  eipmaster-cli parameter-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
+  eipmaster-cli parameter-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--scaling] [--route <port/link/...>]
   eipmaster-cli parameter-group <adapter-or-bridge-ipv4> <local-ipv4> <instance> [<after-slot>|--all] [--route <port/link/...>]
   eipmaster-cli assembly-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli check-assemblies <settings.toml>
@@ -461,8 +461,17 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             Ok(page.is_usable())
         }
         [command, adapter, local, instance, options @ ..] if command == "parameter-info" => {
-            let (adapter, local, route) = explicit_endpoint(adapter, local, options)?;
-            let report = explicit::read_parameter_info(
+            let (with_scaling, endpoint_options) = match options {
+                [flag, rest @ ..] if flag == "--scaling" => (true, rest),
+                _ => (false, options),
+            };
+            let read = if with_scaling {
+                explicit::read_parameter_info_with_scaling
+            } else {
+                explicit::read_parameter_info
+            };
+            let (adapter, local, route) = explicit_endpoint(adapter, local, endpoint_options)?;
+            let report = read(
                 adapter,
                 local,
                 explicit::parse_id(&instance.to_string_lossy())?,
