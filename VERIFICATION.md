@@ -835,6 +835,12 @@ The Windows loopback fixture verified eight Get_Attribute_Single reads on one re
 
 Pinned Windows OpENer returned CIP status `0x14` for all eight optional attributes. The CLI retained those rejections and returned exit code 1. Positive counter decoding was verified with the synthetic fixture. Physical-device testing remains open. [Pinned OpENer Connection Manager implementation](https://github.com/EIPStackGroup/OpENer/blob/0e1ab7ee5c272950c0dc8daf7793008d7a518912/source/src/cip/cipconnectionmanager.c)
 
+## CIP Parameter Object inspection
+
+The Windows loopback fixture verified twelve Get_Attribute_Single requests on one registered session. Direct reads covered a 16-bit instance ID, INT and REAL values and bounds, and an encoded type whose value remained raw. The routed stub returned its current value and rejected the optional text and limits. Tests retained malformed text, mismatched link-path length, and values that disagreed with either the declared size or scalar width. The headless Explore test displayed a routed value and optional CIP rejection while preserving the saved reads.
+
+Pinned Windows OpENer returned CIP status `0x05` for the absent Parameter Object and responded to a separate Identity read. Positive parameter replies were simulated. Verification against a physical adapter with a Parameter Object remains open. [ODVA Parameter Object overview](https://www.odva.org/wp-content/uploads/2020/06/PUB00123R1_Common-Industrial_Protocol_and_Family_of_CIP_Networks.pdf#page=23)
+
 ## CIP Quality of Service settings
 
 The Windows loopback fixture verified eight Get_Attribute_Single requests on one registered session for both direct and routed targets. It decoded a supported tag setting and DSCP values including 0 and 63. It preserved raw replies for an invalid tag value, an out-of-range DSCP code, and a reply with an invalid width. It retained optional target CIP rejections and continued to later attributes. The headless Explore test verified the new Network objects menu and routed QoS results. TCP/IP Interface and Ethernet Link also passed headless tests through the new menu.

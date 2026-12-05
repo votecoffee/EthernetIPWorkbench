@@ -4,8 +4,8 @@ use assembly_scanner::{
     explicit::{
         self, AssemblyInfo, AttributeListReport, AttributeWrite, Class3Size, ClassInfo,
         ConnectionDataReport, DlrParticipantReport, DlrReport, FileObjectReport, InstancePage,
-        LinkInfo, LldpManagementReport, LldpNeighborReport, ManagerInfo, ObjectList, PortInfo,
-        ProfileAssemblyCheck, QosInfo, ReadPath, Reader, Route, SavedRead, SavedReadMode,
+        LinkInfo, LldpManagementReport, LldpNeighborReport, ManagerInfo, ObjectList, ParameterInfo,
+        PortInfo, ProfileAssemblyCheck, QosInfo, ReadPath, Reader, Route, SavedRead, SavedReadMode,
         SavedReadReport, TcpIpInfo, TimeSyncReport, WriteCurrentCheck, WriteInspection,
         WriteOutcome, WriteReport,
     },
@@ -64,6 +64,7 @@ enum Response {
     TimeSync(TimeSyncReport),
     ManagerInfo(ManagerInfo),
     QosInfo(QosInfo),
+    ParameterInfo(ParameterInfo),
     AssemblyInfo(AssemblyInfo),
     ProfileAssemblies(ProfileAssemblyCheck),
     Batch(SavedReadReport),
@@ -123,6 +124,7 @@ pub(super) struct Explorer {
     time_sync: Option<TimeSyncReport>,
     manager_info: Option<ManagerInfo>,
     qos_info: Option<QosInfo>,
+    parameter_info: Option<ParameterInfo>,
     assembly_info: Option<AssemblyInfo>,
     profile_assemblies: Option<ProfileAssemblyCheck>,
     batch_mode: SavedReadMode,
@@ -178,6 +180,7 @@ impl Default for Explorer {
             time_sync: None,
             manager_info: None,
             qos_info: None,
+            parameter_info: None,
             assembly_info: None,
             profile_assemblies: None,
             batch_mode: SavedReadMode::default(),
@@ -255,6 +258,7 @@ impl Explorer {
             Ok(Ok(Response::TimeSync(info))) => self.time_sync = Some(info),
             Ok(Ok(Response::ManagerInfo(info))) => self.manager_info = Some(info),
             Ok(Ok(Response::QosInfo(info))) => self.qos_info = Some(info),
+            Ok(Ok(Response::ParameterInfo(info))) => self.parameter_info = Some(info),
             Ok(Ok(Response::AssemblyInfo(info))) => self.assembly_info = Some(info),
             Ok(Ok(Response::ProfileAssemblies(check))) => self.profile_assemblies = Some(check),
             Ok(Ok(Response::Batch(batch))) => self.saved_batch = Some(Arc::new(batch)),
@@ -517,6 +521,9 @@ impl Device {
                             u32::from(self.settings.input_instance),
                             3,
                         );
+                    }
+                    if ui.selectable_label(false, "Parameter · Value").clicked() {
+                        explorer.load_preset("Parameter value", explicit::PARAMETER_CLASS, 1, 1);
                     }
                     if ui
                         .selectable_label(false, "Device file directory")
@@ -793,6 +800,9 @@ impl Device {
         }
         if let Some(info) = &explorer.qos_info {
             class_info::show_qos(ui, info);
+        }
+        if let Some(info) = &explorer.parameter_info {
+            class_info::show_parameter(ui, info);
         }
         if let Some(info) = &explorer.assembly_info {
             class_info::show_assembly(ui, info);

@@ -1157,6 +1157,55 @@ def check_manager_info(exe, root):
     print("Connection Manager counters passed direct, routed optional, malformed and router-rejected replies.")
 
 
+def check_parameter_info(exe, root):
+    for case, route, exit_code in (
+        ("standard", None, 0),
+        ("stub", "1/3", 0),
+        ("encoded-type", None, 0),
+        ("malformed", None, 1),
+        ("wrong-type-width", None, 1),
+        ("real", None, 0),
+    ):
+        instance = 1 if route else 257
+        command = [exe, "parameter-info", LOCAL, LOCAL, str(instance)]
+        if route:
+            command.extend(("--route", route))
+        mode = "parameter-info" if case == "standard" else f"parameter-info-{case}"
+        result, peer = with_adapter(root, f"param-{case}", command, mode, encoding="utf-8")
+        assert result.returncode == exit_code and not result.stderr, (result.stdout, result.stderr)
+        assert peer["parameter_attributes"] == list(range(1, 13))
+        assert (peer["registrations"], peer["unregistered"], peer["forward_close"]) == (1, True, False)
+        assert peer["route_hex"] == ("0103" if route else "")
+        report = json.loads(result.stdout)
+        (root / f"param-{case}.json").write_text(result.stdout, encoding="utf-8")
+        assert (report["class"], report["instance"], report.get("route")) == (15, instance, route)
+        assert report["link_path_size_matches"] == (case != "malformed")
+        rows = {row["path"]["attribute"]: row for row in report["results"]}
+        assert rows[3]["data_hex"] == "20 04 24 64 30 03"
+        assert rows[4]["decoded"] == "0x0010 · Read only"
+        if case == "stub":
+            assert rows[1]["decoded"] == "-42"
+            assert all((rows[attr]["reply_from"], rows[attr]["general_status"], rows[attr]["extended_status"])
+                       == ("target", 0x14, [0x0302]) for attr in range(7, 13))
+        elif case == "encoded-type":
+            assert rows[5]["decoded"] == "Encoded type C3 00"
+            assert (rows[1]["data_hex"], rows[1]["decoded"]) == ("D6 FF", "2 bytes")
+        elif case == "malformed":
+            assert rows[7]["data_hex"] == "09 57 65 69 67 68 74" and "SHORT_STRING" in rows[7]["decode_error"]
+            assert rows[10]["data_hex"] == "18 FC FF FF"
+            assert "Declared size is 2 bytes" in rows[10]["decode_error"]
+        elif case == "wrong-type-width":
+            assert all("INT requires 2 bytes" in rows[attr]["decode_error"] for attr in (1, 10, 11, 12))
+        else:
+            assert [rows[attr]["decoded"] for attr in (7, 8, 9)] == ["Weight", "kg", "Example"]
+            expected = ["10.5", "-0.25", "21.5", "5.125"] if case == "real" else ["-42", "-1000", "1000", "10"]
+            assert [rows[attr]["decoded"] for attr in (1, 10, 11, 12)] == expected
+    invalid = subprocess.run([exe, "parameter-info", LOCAL, LOCAL, "0"],
+                             capture_output=True, timeout=5, creationflags=NO_WINDOW)
+    assert invalid.returncode == 1 and b"nonzero instance" in invalid.stderr
+    print("Parameter Object passed direct and routed inspection, optional fields, scalar and raw types, and malformed replies.")
+
+
 def check_qos_info(exe, root):
     for case, mode, route, exit_code in (
         ("direct", "qos-info", None, 0),
@@ -1675,6 +1724,7 @@ def main():
     check_manager_info(exe, root)
     check_connection_data(exe, root)
     check_qos_info(exe, root)
+    check_parameter_info(exe, root)
     check_assembly_info(exe, root)
     check_profile_assemblies(exe, root)
     check_list_services(exe, root)

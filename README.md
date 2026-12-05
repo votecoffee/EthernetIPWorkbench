@@ -109,6 +109,8 @@ Select **Read ring participants**, or run `dlr-participants`, to see the active 
 
 Choose **Network objects → CIP Sync · Clock status** to read the device's PTP state, grandmaster identity, and reported clock offsets. Use `time-sync-info` for the same report from the CLI. [CIP Sync diagnostics](docs/OPERATIONS.md#inspect-cip-sync-clock-status)
 
+Use **Explore → Common attributes → Parameter · Value**, then **Read parameter info**, to inspect a documented parameter instance's current value and metadata. The CLI `parameter-info` command also supports a documented bridge route. [Parameter inspection](docs/OPERATIONS.md#inspect-a-device-parameter)
+
 Choose **Network objects → Quality of Service · Explicit DSCP**, then select **Read QoS settings** for the selected target's configured DSCP values and 802.1Q tag setting where supported. The CLI `qos-info` command exports the same results. [QoS inspection](docs/OPERATIONS.md#inspect-quality-of-service-settings)
 
 Choose **Connection Manager** in Explore, then select **Read connection counters** to inspect the target's cumulative open, close, rejection, and timeout totals. The CLI `manager-info` command exports the same results. [Connection Manager counters](docs/OPERATIONS.md#inspect-connection-manager-counters)

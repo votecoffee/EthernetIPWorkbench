@@ -29,6 +29,7 @@ pub fn known_attributes(class: u32, instance: u32) -> &'static [(u32, &'static s
         (FILE_OBJECT_CLASS, _) => file_object::INSTANCE_ATTRIBUTES,
         (CONNECTION_MANAGER_CLASS, _) => manager_info::COUNTERS,
         (QOS_CLASS, _) => qos_info::ATTRIBUTES,
+        (super::PARAMETER_CLASS, _) => super::parameter_info::ATTRIBUTES,
         (PORT_OBJECT_CLASS, _) => port_info::INSTANCE,
         (TCPIP_INTERFACE_CLASS, _) => tcpip_info::ATTRIBUTES,
         (ETHERNET_LINK_CLASS, _) => link_info::ATTRIBUTES,

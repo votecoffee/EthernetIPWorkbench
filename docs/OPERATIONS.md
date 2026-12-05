@@ -259,6 +259,19 @@ Compare the reported synchronization state, PTP domain, and grandmaster identity
 
 The CLI report puts decoded fields under `time_sync` and retains every raw reply, CIP rejection, and decode error. A reported `false` synchronization flag or an empty port list is a decoded value. A missing or malformed field appears as `null` in the summary. The inspection leaves device clock settings intact.
 
+### Inspect a device parameter
+
+In **Explore → Common attributes**, choose **Parameter · Value**, enter the documented nonzero parameter instance, and select **Read parameter info**. Select a saved routed read first or enter the route in Explore when the parameter is on a device behind a bridge.
+
+~~~powershell
+.\target\release\eipmaster-cli.exe parameter-info 192.0.2.10 192.0.2.11 257
+.\target\release\eipmaster-cli.exe parameter-info 192.0.2.10 192.0.2.11 257 --route 1/3
+~~~
+
+The inspection reads attributes 1 through 12 of CIP class `0x0F` with Get_Attribute_Single on one session. It shows the parameter value, linked path and length, descriptor, type and size, and any available name, units, help, minimum, maximum and default. CIP errors are listed with each attribute. Read support varies by device and parameter. The linked path is displayed as bytes. [ODVA Parameter Object overview](https://www.odva.org/wp-content/uploads/2020/06/PUB00123R1_Common-Industrial_Protocol_and_Family_of_CIP_Networks.pdf#page=23) [Rockwell E300 Parameter Object example](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/193-um015_-en-p.pdf#page=255)
+
+The inspector uses recognized one-byte scalar types to decode the value and its bounds. It retains raw bytes for encoded types and checks value widths and the link-path length when the target reports them. Treat numeric results as raw parameter values and use the documented scaling for engineering units. A CLI exit code of 1 indicates a missing value, a malformed reply, or a request failure. Reports preserve available raw data and rejections.
+
 ### Inspect Quality of Service settings
 
 In **Explore → Network objects**, choose **Quality of Service · Explicit DSCP** and select **Read QoS settings**. Use instance 1 unless the device documents another nonzero instance. An optional CIP route addresses the device at the end of a known path.

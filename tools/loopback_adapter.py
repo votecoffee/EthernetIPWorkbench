@@ -755,6 +755,49 @@ def time_sync_reply(cip, mode, report):
     return bytes.fromhex("8E 00 00 00") + values[attribute]
 
 
+def parameter_info_reply(cip, mode, report):
+    route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
+    path = bytes.fromhex("0E 03 20 0F 24 01 30" if mode == "parameter-info-stub"
+                         else "0E 04 20 0F 25 00 01 01 30")
+    assert route in (b"", b"\x01\x03") and message[:-1] == path
+    attribute = message[-1]
+    report["route_hex"] = route.hex()
+    report.setdefault("parameter_attributes", []).append(attribute)
+
+    if mode == "parameter-info-stub" and attribute >= 7:
+        return bytes.fromhex("8E 00 14 01 02 03")
+    data = {
+        1: struct.pack("<h", -42),
+        2: b"\x06",
+        3: bytes.fromhex("20 04 24 64 30 03"),
+        4: b"\x10\x00",
+        5: b"\xc3",
+        6: b"\x02",
+        7: b"\x06Weight",
+        8: b"\x02kg",
+        9: b"\x07Example",
+        10: struct.pack("<h", -1000),
+        11: struct.pack("<h", 1000),
+        12: struct.pack("<h", 10),
+    }
+    if mode == "parameter-info-encoded-type":
+        data[5] = b"\xc3\x00"
+    elif mode == "parameter-info-malformed":
+        data[2] = b"\x04"
+        data[7] = b"\x09Weight"
+        data[10] = struct.pack("<i", -1000)
+    elif mode == "parameter-info-wrong-type-width":
+        data[6] = b"\x04"
+        for key in (1, 10, 11, 12):
+            data[key] = struct.pack("<i", struct.unpack("<h", data[key])[0])
+    elif mode == "parameter-info-real":
+        data[5] = b"\xca"
+        data[6] = b"\x04"
+        for key, value in ((1, 10.5), (10, -0.25), (11, 21.5), (12, 5.125)):
+            data[key] = struct.pack("<f", value)
+    return bytes.fromhex("8E 00 00 00") + data[attribute]
+
+
 def qos_info_reply(cip, mode, report):
     route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
     assert len(message) == 8 and message[:7] == bytes.fromhex("0E 03 20 48 24 01 30")
@@ -985,6 +1028,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
         "manager-info": manager_info_reply,
         "connection-data": connection_data_reply,
         "qos-info": qos_info_reply,
+        "parameter-info": parameter_info_reply,
         "assembly-info": assembly_info_reply,
         "profile-assemblies": profile_assemblies_reply,
         "object-list": object_list_reply,
@@ -1403,6 +1447,8 @@ def main():
         "connection-data", "connection-data-malformed", "connection-data-mismatch",
         "connection-data-unsupported", "connection-data-not-found",
         "qos-info", "qos-info-optional", "qos-info-malformed",
+        "parameter-info", "parameter-info-stub", "parameter-info-encoded-type",
+        "parameter-info-malformed", "parameter-info-wrong-type-width", "parameter-info-real",
         "assembly-info", "assembly-info-size-unsupported", "assembly-info-data-unsupported",
         "assembly-info-malformed", "assembly-info-empty",
         "profile-assemblies", "profile-assemblies-malformed",

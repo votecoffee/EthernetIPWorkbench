@@ -391,6 +391,31 @@ impl super::QosInfo {
     }
 }
 
+impl super::ParameterInfo {
+    pub fn report_json(&self) -> Result<String, String> {
+        let mut document = instance_document(
+            &self.batch,
+            super::PARAMETER_CLASS,
+            self.instance,
+            self.route.as_ref(),
+        )?;
+        document["link_path_size_matches"] = json!(self.link_path_size_matches());
+        if let Some(rows) = document["results"].as_array_mut() {
+            for (row, result) in rows.iter_mut().zip(&self.batch.results) {
+                let Some(attribute) = result.request.path.attribute else {
+                    continue;
+                };
+                match self.interpreted_value(attribute) {
+                    Ok(Some(value)) => row["decoded"] = json!(value),
+                    Err(error) => row["decode_error"] = json!(error),
+                    Ok(None) => {}
+                }
+            }
+        }
+        serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
+    }
+}
+
 impl super::AssemblyInfo {
     pub fn report_json(&self) -> Result<String, String> {
         let mut document = instance_document(
