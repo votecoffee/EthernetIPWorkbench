@@ -7,6 +7,9 @@ use super::{
 use serde::Serialize;
 use std::net::Ipv4Addr;
 
+mod bulk;
+pub use bulk::{ParameterGroupContents, ParameterGroupSnapshot, read_parameter_group_all};
+
 pub const PARAMETER_GROUP_CLASS: u32 = 0x10;
 pub const PARAMETER_GROUP_PAGE_SIZE: u16 = 32;
 pub(super) const ATTRIBUTES: &[(u32, &str)] = &[(1, "Group name"), (2, "Member count")];

@@ -1157,6 +1157,49 @@ def check_manager_info(exe, root):
     print("Connection Manager counters passed direct, routed optional, malformed and router-rejected replies.")
 
 
+def check_parameter_group_all(exe, root):
+    for case, route, members, error, status in (
+        ("direct", None, [7, 257, 7], None, None),
+        ("routed", "1/3", [7, 257, 7], None, None),
+        ("large", None, list(range(1, 301)), None, None),
+        ("empty", None, [], None, None),
+        ("bad-name", None, None, "name exceeds the reply length", None),
+        ("no-count", None, None, "missing its member count", None),
+        ("truncated", "1/3", None, "declares 3 members", None),
+        ("trailing", None, None, "Reply has 7 bytes after the count", None),
+        ("zero", None, None, "Member 2: Parameter instance must be nonzero", None),
+        ("unsupported", "1/3", None, None, 0x08),
+        ("too-large", None, None, None, 0x11),
+    ):
+        mode = "parameter-group-all" if case in ("direct", "routed") else f"parameter-group-all-{case}"
+        command = [exe, "parameter-group", LOCAL, LOCAL, "1", "--all"]
+        if route:
+            command.extend(("--route", route))
+        result, peer = with_adapter(root, f"group-all-{case}", command, mode, encoding="utf-8", timeout=30)
+        assert result.returncode == int(members is None) and not result.stderr, (result.stdout, result.stderr)
+        assert (peer["registrations"], peer["unregistered"], peer["forward_close"]) == (1, True, False)
+        assert peer["route_hex"] == ("0103" if route else "")
+        assert peer["parameter_group_all_requests"] == ["010220102401"]
+        assert "parameter_group_attributes" not in peer
+        report = json.loads(result.stdout)
+        (root / f"group-all-{case}.json").write_text(result.stdout, encoding="utf-8")
+        assert report["path"] == {"class": 16, "instance": 1, "attribute": None}
+        assert report["route"] == route and report["service"] == "Get_Attributes_All"
+        if members is not None:
+            assert report["name"] == ("DriveA" if members else "")
+            assert report["declared_members"] == len(members)
+            assert [(row["slot"], row["parameter_instance"]) for row in report["members"]] == list(enumerate(members, 1))
+        elif error:
+            assert "members" not in report and "data_hex" in report
+            assert error in report["decode_error"]
+        else:
+            assert "members" not in report and "data_hex" not in report
+            assert report["general_status"] == status
+            if route:
+                assert report["reply_from"] == "target" and report["extended_status"] == [0x0302]
+    print("Bulk Parameter Group reads passed single-request direct and routed exchanges, large and empty groups, and failure reports.")
+
+
 def check_parameter_group(exe, root):
     for case, mode, after, route, count, members, next_after, exit_code in (
         ("direct", "parameter-group", 0, None, 3, [(1, 7), (2, 257), (3, 7)], None, 0),
@@ -1768,6 +1811,7 @@ def main():
     check_qos_info(exe, root)
     check_parameter_info(exe, root)
     check_parameter_group(exe, root)
+    check_parameter_group_all(exe, root)
     check_assembly_info(exe, root)
     check_profile_assemblies(exe, root)
     check_list_services(exe, root)

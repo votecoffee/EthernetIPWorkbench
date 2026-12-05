@@ -88,8 +88,8 @@ pub use manager_info::{CONNECTION_MANAGER_CLASS, ManagerInfo, read_manager_info}
 pub use multiple::run_saved_reads_packet;
 pub use object_list::{ObjectList, read_object_list};
 pub use parameter_group::{
-    PARAMETER_GROUP_CLASS, PARAMETER_GROUP_PAGE_SIZE, ParameterGroupMember, ParameterGroupPage,
-    read_parameter_group,
+    PARAMETER_GROUP_CLASS, PARAMETER_GROUP_PAGE_SIZE, ParameterGroupContents, ParameterGroupMember,
+    ParameterGroupPage, ParameterGroupSnapshot, read_parameter_group, read_parameter_group_all,
 };
 pub use parameter_info::{PARAMETER_CLASS, ParameterInfo, read_parameter_info};
 pub use port_info::{PORT_OBJECT_CLASS, PortInfo, read_port_info};

@@ -755,6 +755,37 @@ def time_sync_reply(cip, mode, report):
     return bytes.fromhex("8E 00 00 00") + values[attribute]
 
 
+def parameter_group_all_reply(cip, mode, report):
+    route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
+    assert route in (b"", b"\x01\x03") and message == bytes.fromhex("01 02 20 10 24 01")
+    report["route_hex"] = route.hex()
+    report.setdefault("parameter_group_all_requests", []).append(message.hex())
+    if mode == "parameter-group-all-unsupported":
+        return bytes.fromhex("81 00 08 01 02 03")
+    if mode == "parameter-group-all-too-large":
+        return bytes.fromhex("81 00 11 00")
+    name = b"DriveA"
+    members = (7, 257, 7)
+    if mode == "parameter-group-all-empty":
+        name, members = b"", ()
+    if mode == "parameter-group-all-large":
+        members = tuple(range(1, 301))
+    if mode == "parameter-group-all-zero":
+        members = (7, 0, 7)
+    name_wire = bytes([len(name)]) + name
+    group = name_wire + struct.pack("<H", len(members))
+    group += b"".join(struct.pack("<H", member) for member in members)
+    if mode == "parameter-group-all-bad-name":
+        group = b"\xFFDriveA"
+    if mode == "parameter-group-all-no-count":
+        group = name_wire + b"\x03"
+    if mode == "parameter-group-all-truncated":
+        group = group[:-2]
+    if mode == "parameter-group-all-trailing":
+        group += b"\x00"
+    return bytes.fromhex("81 00 00 00") + group
+
+
 def parameter_group_reply(cip, mode, report):
     route, message = routed_request(cip) if cip[0] == 0x52 else (b"", cip)
     assert route in (b"", b"\x01\x03") and message[0] == 0x0E
@@ -1071,6 +1102,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
         "connection-data": connection_data_reply,
         "qos-info": qos_info_reply,
         "parameter-info": parameter_info_reply,
+        "parameter-group-all": parameter_group_all_reply,
         "parameter-group": parameter_group_reply,
         "assembly-info": assembly_info_reply,
         "profile-assemblies": profile_assemblies_reply,
@@ -1493,6 +1525,10 @@ def main():
         "parameter-info", "parameter-info-stub", "parameter-info-encoded-type",
         "parameter-group", "parameter-group-long", "parameter-group-top", "parameter-group-empty",
         "parameter-group-malformed", "parameter-group-bad-count", "parameter-group-gui",
+        "parameter-group-all", "parameter-group-all-empty", "parameter-group-all-large",
+        "parameter-group-all-unsupported", "parameter-group-all-too-large", "parameter-group-all-bad-name",
+        "parameter-group-all-no-count", "parameter-group-all-truncated", "parameter-group-all-trailing",
+        "parameter-group-all-zero", "parameter-group-all-gui",
         "parameter-info-malformed", "parameter-info-wrong-type-width", "parameter-info-real",
         "assembly-info", "assembly-info-size-unsupported", "assembly-info-data-unsupported",
         "assembly-info-malformed", "assembly-info-empty",
@@ -1557,6 +1593,7 @@ def main():
             "lldp-neighbor-gui": ("lldp-neighbor", "lldp-neighbor"),
             "file-info-gui": ("file-info", "file-info"),
             "parameter-group-gui": ("parameter-group-long", "parameter-group-long", "parameter-info"),
+            "parameter-group-all-gui": ("parameter-group-all", "parameter-info"),
             "file-upload-gui": ("file-info", "file-info-upload", "file-upload-compressed"),
             "explicit-write-gui": ("explicit-write-review", "explicit-write-review", "explicit-write-readback"),
             "explicit-write-gui-current": ("explicit-write-review", "explicit-write-review", "explicit-write-current"),

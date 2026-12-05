@@ -31,6 +31,7 @@ Start with [AGENTS.md](../AGENTS.md) and the [repository skill](../.agents/skill
 | src/explicit/lldp_neighbor.rs | Read-only inspection of one CIP LLDP Data Table entry |
 | src/explicit/lldp_management.rs | LLDP global enable, configured transmit bits, timing, and datastore flags |
 | src/explicit/parameter_group.rs | Bounded CIP Parameter Group member pages and per-slot replies |
+| src/explicit/parameter_group/bulk.rs | Single-reply Parameter Group reads and layout validation |
 | src/explicit/parameter_info.rs | Read-only CIP Parameter Object inspection and scalar interpretation |
 | src/explicit/file_object.rs | CIP device file directory and file metadata |
 | src/explicit/file_object/upload.rs | Device file upload, block sequencing, size and checksum verification |

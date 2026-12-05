@@ -270,6 +270,14 @@ In **Explore → Common attributes**, choose **Parameter group**, enter the docu
 
 Each page reads the name, count and up to 32 member slots on one registered explicit session. **Next members** or the JSON `next_after` cursor continues after the last slot of a complete page. The cursor counts slots from 1. Use the reported `parameter_instance` as the instance for `parameter-info`. Slot order and repeated IDs are preserved. Sequence and count may change across separate page requests. An incomplete page keeps good entries, raw replies and CIP errors and returns CLI exit code 1. [Rockwell EtherNet/IP Parameter Group Object](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/280e-um001_-en-p.pdf#page=313)
 
+For a device that supports Get_Attributes_All, enable **Read all in one request** before reading the group, or run:
+
+~~~powershell
+.\target\release\eipmaster-cli.exe parameter-group 192.0.2.10 192.0.2.11 1 --all --route 1/3
+~~~
+
+The bulk mode reads the full group in one CIP request on a registered session. The layout is a length-prefixed name, a UINT count, and one UINT parameter ID per slot. The CLI reports the service and preserves the original reply bytes. A CIP rejection or malformed layout returns exit code 1. To use paged reads, clear the checkbox or omit `--all`.
+
 ### Inspect a device parameter
 
 In **Explore → Common attributes**, choose **Parameter · Value**, enter the documented nonzero parameter instance, and select **Read parameter info**. Select a saved routed read first or enter the route in Explore when the parameter is on a device behind a bridge.

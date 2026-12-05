@@ -841,6 +841,12 @@ The Windows loopback fixture verified one registered explicit session per page. 
 
 Pinned Windows OpENer returned CIP status `0x05` for the absent Parameter Group Object. The CLI retained both rejections and reported no declared count. Positive group replies were simulated. Physical Parameter Group acceptance remains open. [Rockwell EtherNet/IP Parameter Group Object](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/280e-um001_-en-p.pdf#page=313)
 
+### Single-request Parameter Group read
+
+The Windows loopback fixture verified one Get_Attributes_All request per direct or routed bulk read. The reply with an odd-length encoded name placed the member count immediately after the name. Tests preserved duplicate IDs and slot order and decoded valid empty and 300-member replies. Invalid lengths, a zero member ID, a service rejection and a response-too-large CIP status retained separate results. The headless GUI selected a member from the routed bulk list and read its value. The separate paged workflow passed its regression test.
+
+Pinned Windows OpENer rejected the absent group with CIP status `0x05`, which the CLI retained. Bulk success was simulated. Physical acceptance of the one-request layout and the device's reply-size limits remains open. [Rockwell EtherNet/IP Parameter Group Object](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/22comm-um004_-en-p.pdf#page=126)
+
 ## CIP Parameter Object inspection
 
 The Windows loopback fixture verified twelve Get_Attribute_Single requests on one registered session. Direct reads covered a 16-bit instance ID, INT and REAL values and bounds, and an encoded type whose value remained raw. The routed stub returned its current value and rejected the optional text and limits. Tests retained malformed text, mismatched link-path length, and values that disagreed with either the declared size or scalar width. The headless Explore test displayed a routed value and optional CIP rejection while preserving the saved reads.

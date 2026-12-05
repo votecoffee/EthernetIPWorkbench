@@ -85,11 +85,15 @@ impl Explorer {
                 "Read 802.1Q tagging and DSCP settings reported by the selected QoS instance.",
                 Self::read_qos_info,
             ),
-            Ok(explicit::PARAMETER_GROUP_CLASS) => (
-                "Read parameter group",
-                "Read the group's name, member count and first page of parameter instances.",
-                Self::read_parameter_group,
-            ),
+            Ok(explicit::PARAMETER_GROUP_CLASS) => {
+                ui.checkbox(&mut self.parameter_group_all, "Read all in one request")
+                    .on_hover_text("Use Get_Attributes_All on adapters that support this service.");
+                (
+                    "Read parameter group",
+                    "Read the selected group's name and parameter instance IDs.",
+                    Self::read_parameter_group,
+                )
+            }
             Ok(explicit::PARAMETER_CLASS) => (
                 "Read parameter info",
                 "Read the selected parameter's value, units and limits.",

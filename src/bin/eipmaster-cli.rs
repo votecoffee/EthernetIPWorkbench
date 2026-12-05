@@ -66,7 +66,7 @@ Usage:
   eipmaster-cli connection-data <adapter-or-bridge-ipv4> <local-ipv4> <number|connection-serial:vendor:originator-serial> [--route <port/link/...>]
   eipmaster-cli qos-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli parameter-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
-  eipmaster-cli parameter-group <adapter-or-bridge-ipv4> <local-ipv4> <instance> [<after-slot>] [--route <port/link/...>]
+  eipmaster-cli parameter-group <adapter-or-bridge-ipv4> <local-ipv4> <instance> [<after-slot>|--all] [--route <port/link/...>]
   eipmaster-cli assembly-info <adapter-or-bridge-ipv4> <local-ipv4> <instance> [--route <port/link/...>]
   eipmaster-cli check-assemblies <settings.toml>
   eipmaster-cli write-attribute <adapter-or-bridge-ipv4> <local-ipv4> <class> <instance> <attribute> \"<value>\" [--type <Kind>] [--endian <little|big>] [--swap <none|bytes_in_words|word_order>] [--text-bytes <count>] [--route <port/link/...>] [--expect-current \"<hex bytes>\"] [--readback] [--connected [--connection-size <bytes>]] [--save-draft <new.toml> | --apply <vendor:type:product:serial>]
@@ -428,6 +428,19 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             Ok(report.is_usable())
         }
         [command, adapter, local, instance, options @ ..] if command == "parameter-group" => {
+            if let [flag, endpoint_options @ ..] = options
+                && flag == "--all"
+            {
+                let (adapter, local, route) = explicit_endpoint(adapter, local, endpoint_options)?;
+                let group = explicit::read_parameter_group_all(
+                    adapter,
+                    local,
+                    explicit::parse_id(&instance.to_string_lossy())?,
+                    route,
+                )?;
+                println!("{}", group.report_json()?);
+                return Ok(matches!(group.decoded(), Ok(Some(_))));
+            }
             let (after, endpoint_options) = match options {
                 [after, rest @ ..] if after != "--route" => (
                     u16::try_from(explicit::parse_id(&after.to_string_lossy())?)

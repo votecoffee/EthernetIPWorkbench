@@ -1368,6 +1368,49 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode parameter-group-all-gui on localhost"]
+    fn explore_reads_complete_parameter_group_then_selects_a_member() {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.0);
+        let size = egui::vec2(1240.0, 1500.0);
+        let mut device = explore_device(&[("Serial through bridge", 6, Some("1/3"))]);
+        let saved = device.snapshot();
+        click(&mut device, &ctx, size, "Saved reads");
+        click(&mut device, &ctx, size, "Serial through bridge");
+        click(&mut device, &ctx, size, "Common attributes");
+        click(&mut device, &ctx, size, "Parameter group");
+        click(&mut device, &ctx, size, "Read all in one request");
+        click(&mut device, &ctx, size, "Read parameter group");
+        wait_for_explore(&mut device);
+        let labels = draw(&mut device, &ctx, size);
+        for expected in [
+            "Parameter group 1",
+            "DriveA",
+            "3 reported members",
+            "Get_Attributes_All",
+            "Route 1/3",
+        ] {
+            assert!(
+                labels.iter().any(|(text, _)| text == expected),
+                "{expected}"
+            );
+        }
+        assert!(!labels.iter().any(|(text, _)| text == "Next members"));
+        click(&mut device, &ctx, size, "2 · Parameter 257");
+        click(&mut device, &ctx, size, "Read parameter info");
+        wait_for_explore(&mut device);
+        let labels = draw(&mut device, &ctx, size);
+        assert!(
+            labels
+                .iter()
+                .any(|(text, _)| text == "Parameter instance 257")
+        );
+        assert!(labels.iter().any(|(text, _)| text == "Value · -42"));
+        assert_eq!(device.snapshot(), saved);
+        assert!(device.connection.is_none());
+    }
+
+    #[test]
     #[ignore = "requires tools/loopback_adapter.py --mode parameter-group-gui on localhost"]
     fn explore_pages_parameter_group_and_reads_a_member() {
         let ctx = egui::Context::default();

@@ -109,7 +109,7 @@ Select **Read ring participants**, or run `dlr-participants`, to see the active 
 
 Choose **Network objects → CIP Sync · Clock status** to read the device's PTP state, grandmaster identity, and reported clock offsets. Use `time-sync-info` for the same report from the CLI. [CIP Sync diagnostics](docs/OPERATIONS.md#inspect-cip-sync-clock-status)
 
-Use **Explore → Common attributes → Parameter group** to browse a group's reported members. Select a row to fill the parameter read form. The `parameter-group` CLI command exports the same pages. [Parameter group browsing](docs/OPERATIONS.md#browse-a-parameter-group)
+Use **Explore → Common attributes → Parameter group** to browse a group's reported members. Select a row to fill the parameter read form. The `parameter-group` CLI command exports the same pages. Choose **Read all in one request** or `--all` when the adapter supports Get_Attributes_All. [Parameter group browsing](docs/OPERATIONS.md#browse-a-parameter-group)
 
 Use **Explore → Common attributes → Parameter · Value**, then **Read parameter info**, to inspect a documented parameter instance's current value and metadata. The CLI `parameter-info` command also supports a documented bridge route. [Parameter inspection](docs/OPERATIONS.md#inspect-a-device-parameter)
 

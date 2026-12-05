@@ -391,6 +391,33 @@ impl super::QosInfo {
     }
 }
 
+impl super::ParameterGroupSnapshot {
+    pub fn report_json(&self) -> Result<String, String> {
+        let mut document = read_reply_document(
+            self.adapter_or_bridge,
+            self.path(),
+            self.route.as_ref(),
+            None,
+            self.reply(),
+        )
+        .unwrap_or_else(|error| json!({"path": self.path(), "error": error}));
+        document["adapter_or_bridge"] = json!(self.adapter_or_bridge);
+        document["local_ip"] = json!(self.local_ip);
+        document["route"] = json!(self.route);
+        document["service"] = json!("Get_Attributes_All");
+        match self.decoded() {
+            Ok(Some(group)) => {
+                document["name"] = json!(group.name);
+                document["declared_members"] = json!(group.members.len());
+                document["members"] = json!(group.members);
+            }
+            Ok(None) => {}
+            Err(error) => document["decode_error"] = json!(error),
+        }
+        serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
+    }
+}
+
 impl super::ParameterGroupPage {
     pub fn report_json(&self) -> Result<String, String> {
         let mut document = instance_document(
