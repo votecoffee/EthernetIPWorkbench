@@ -38,7 +38,7 @@ mod writes;
 
 const USAGE: &str = "\
 Usage:
-  eipmaster-cli eds <vendor.eds>
+  eipmaster-cli eds <eds-file-or-gzip-bundle>
   eipmaster-cli compare-eds <settings.toml> <updated.eds>
   eipmaster-cli validate <settings.toml> [<vendor.eds> <ConnectionN>]
   eipmaster-cli decode-input <settings.toml> \"<assembly hex bytes>\"

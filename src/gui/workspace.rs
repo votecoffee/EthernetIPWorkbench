@@ -1572,13 +1572,18 @@ mod tests {
             .path();
         assert_eq!(
             path.extension().and_then(|value| value.to_str()),
-            Some("eds")
+            Some("bin")
         );
-        assert_eq!(
-            std::fs::read(path).unwrap(),
-            b"[File]\r\nDescText = \"Loopback EDS\";\r\n"
-        );
+        assert!(std::fs::read(&path).unwrap().starts_with(&[0x1f, 0x8b]));
         assert_eq!(device.snapshot(), saved);
+        click(&mut device, &ctx, size, "Device");
+        device.eds_path = path.to_string_lossy().into_owned();
+        click(&mut device, &ctx, size, "Import");
+        assert!(device.error.is_none(), "{:?}", device.error);
+        let selected = &device.profiles[device.selected.unwrap()];
+        assert_eq!(selected.id, "Connection1");
+        assert_eq!(selected.name, "Loopback Input Only");
+        assert_eq!(device.settings.input_instance, 101);
         assert!(device.connection.is_none());
     }
 

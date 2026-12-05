@@ -60,8 +60,8 @@ impl Device {
         ui.label("Choose an EDS connection or enter the assembly settings, then read identity before connecting.");
         ui.add_enabled_ui(!self.link_busy() && !self.capturing, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("EDS file");
-                ui.add(egui::TextEdit::singleline(&mut self.eds_path).hint_text("Path to an EDS file"));
+                ui.label("EDS source");
+                ui.add(egui::TextEdit::singleline(&mut self.eds_path).hint_text("Path to an EDS file or gzip bundle"));
                 if self.selected.is_some()
                     && ui.button("Refresh EDS metadata")
                         .on_hover_text("Update the selected connection's EDS data and keep your current settings.")

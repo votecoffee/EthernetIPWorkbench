@@ -345,7 +345,13 @@ After **Read file metadata**, select **Retrieve device file**. Check the endpoin
 .\target\release\eipmaster-cli.exe fetch-file 192.0.2.10 192.0.2.11 0xC8 .local\bench-archive.bin --route 1/3
 ~~~
 
-The CLI creates a new file at the chosen path. An existing destination is preserved. It prints the saved path, encoding code, byte count, negotiated block size, packet count, and checksum. Open a plain EDS in the **Device** tab with the usual EDS import. The GUI uses an `.eds` name for instance `0xC8` with binary or ASCII encoding and `.bin` for other copies. Compressed files retain their original bytes for separate extraction.
+The CLI creates a new file at the chosen path. An existing destination is preserved. It prints the saved path, encoding code, byte count, negotiated block size, packet count, and checksum. The GUI uses an `.eds` name for instance `0xC8` with binary or ASCII encoding and `.bin` for other copies. Paste the saved path into **Device → EDS source** or run the offline command below.
+
+~~~powershell
+.\target\release\eipmaster-cli.exe eds .local\bench-archive.bin
+~~~
+
+The importer identifies gzip by its file signature. A bundle can contain one named `.eds` member and companion members such as an icon, or a single unnamed member containing the EDS. It checks each member's CRC and length before parsing the EDS. The original bundle and any companion files stay in the saved copy. Gzip input and the total expanded data are each limited to 8 MiB, with at most 16 members. This covers the gzip-member layout shown in the pycomm3 device-file example for encoding code 1. [pycomm3 file-upload example](https://github.com/ottowayi/pycomm3/blob/v1.2.14/examples/upload_eds.py#L84-L125)
 
 The transfer uses Initiate_Upload and Upload_Transfer on one registered TCP session. It checks the file size advertised before and during initiation, each transfer number and block length, and the checksum in the final reply. The reader bounds the file at 2 MiB, the exchange at 16,384 transfer packets, and the upload at 30 seconds plus any in-flight request. A read failure leaves the destination untouched. [OpENer File Object implementation](https://github.com/EIPStackGroup/OpENerFileObject/blob/536065602dedf36cc19e1ed57ee5c932d841074c/cipfile.c)
 

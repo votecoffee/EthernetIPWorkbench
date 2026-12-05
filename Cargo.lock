@@ -99,6 +99,7 @@ dependencies = [
  "eframe",
  "ethernetip-connections",
  "ethernetip-core",
+ "flate2",
  "getrandom 0.3.4",
  "rumqttc",
  "serde",

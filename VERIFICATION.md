@@ -853,6 +853,12 @@ The Windows loopback fixture verified direct and routed transfers, single-block 
 
 The independent Windows OpENer fixture retrieved all 17,796 EDS bytes in 178 transfer packets with a negotiated 100-byte block. The final checksum was `0x95A2`. The saved file matched the source bytes and imported through the existing EDS parser. Physical device-hosted file retrieval remains open. [Pinned OpENer File Object extension](https://github.com/EIPStackGroup/OpENerFileObject/tree/536065602dedf36cc19e1ed57ee5c932d841074c)
 
+### Compressed EDS import
+
+The Windows loopback fixture served an encoding-code-1 upload with independently generated gzip members for the EDS and icon. The saved archive matched the fixture bytes. CLI profile and validation reports matched the plain EDS. The tests also loaded a single unnamed member, a bundle with the icon first, and a UTF-16 EDS member. They rejected truncation, a corrupt icon CRC, trailing data, missing or duplicate EDS members, and compressed size, expanded size, and member-count violations.
+
+The headless GUI retrieved and saved the routed bundle, then imported it from Device setup and selected the expected input-only profile. An offline gzip copy of the previously retrieved OpENer sample EDS gave the same profile report as its plain source. The compressed transfer itself was simulated. Physical compressed-file transfer and import remain open. [pycomm3 file-upload example](https://github.com/ottowayi/pycomm3/blob/v1.2.14/examples/upload_eds.py#L84-L125)
+
 ## CIP Assembly size and data inspection
 
 The Windows loopback fixture verified two Get_Attribute_Single requests on one registered session for each inspection. The harness covered equal sizes, a routed mismatch, an unsupported size or data attribute, a malformed size, and a zero-byte data reply. The headless Explore test displayed the routed mismatch, retained the raw three-byte data and preserved the saved requests.

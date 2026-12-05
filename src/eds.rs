@@ -1,10 +1,12 @@
 use crate::model::{ConnectionRole, ElectronicKey, MAX_ASSEMBLY_BYTES, Settings, hex};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::io::Read;
 use std::path::Path;
 
 mod assembly;
 mod comparison;
+mod gzip;
 mod identity;
 pub use assembly::AssemblyLayout;
 pub use comparison::{AssemblyChanges, Change, RevisionComparison};
@@ -154,7 +156,28 @@ pub fn load_device_identity(path: &Path) -> Result<Option<DeviceIdentity>, Strin
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let io_error = |error| format!("{}: {error}", path.display());
+    let mut file = std::fs::File::open(path).map_err(io_error)?;
+    let mut bytes = Vec::new();
+    let header_bytes = gzip::MAGIC.len() as u64;
+    file.by_ref()
+        .take(header_bytes)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes == gzip::MAGIC {
+        file.take(gzip::MAX_BYTES + 1 - header_bytes)
+            .read_to_end(&mut bytes)
+            .map_err(io_error)?;
+        if bytes.len() as u64 > gzip::MAX_BYTES {
+            return Err(format!(
+                "{}: Compressed EDS source exceeds 8 MiB",
+                path.display()
+            ));
+        }
+        bytes = gzip::extract(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+    } else {
+        file.read_to_end(&mut bytes).map_err(io_error)?;
+    }
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         let little = bytes[0] == 0xff;
         let units = bytes[2..].chunks_exact(2);

@@ -1,6 +1,8 @@
 """Independent, loopback-only EtherNet/IP Class 1 test fixture."""
 import argparse
 from contextlib import nullcontext
+import gzip
+from io import BytesIO
 from ipaddress import IPv4Address
 import json
 import math
@@ -401,14 +403,24 @@ def link_info_reply(cip, mode, report):
 UPLOAD_TEST_FILE = b'[File]\r\nDescText = "Loopback EDS";\r\n'
 
 
+def gzip_member(data, name="", *, compresslevel=6):
+    stream = BytesIO()
+    with gzip.GzipFile(filename=name, mode="wb", compresslevel=compresslevel, fileobj=stream, mtime=0) as member:
+        member.write(data)
+    return stream.getvalue()
+
+
 def file_upload_payload(mode):
     if mode == "file-upload-rollover":
         return bytes(range(255)) * 256 + b"last bytes!"
     if mode == "file-upload-exact":
         return b"exactlen"
     if mode == "file-upload-compressed":
-        # Deterministic raw gzip member; the transfer preserves its bytes.
-        return bytes.fromhex("1F 8B 08 00 00 00 00 00 02 03 4B CB CF 07 00 21 65 73 8C 03 00 00 00")
+        source = Path(__file__).resolve().parent.parent / "samples" / "loopback.eds"
+        eds = gzip_member(source.read_bytes(), "Loopback.EDS")
+        # A stored companion block contains magic bytes that are not a member boundary.
+        icon = gzip_member(b"fixture icon\x1f\x8b", "Loopback.ico", compresslevel=0)
+        return eds + icon
     return UPLOAD_TEST_FILE
 
 
@@ -510,9 +522,10 @@ def file_object_reply(cip, mode, report):
         values[2] = bytes.fromhex("01 65 6E 67 D5 04 00 00 00")
         values[6] = values[6][:-1]
     if mode == "file-info-upload":
-        values[6] = struct.pack("<I", len(UPLOAD_TEST_FILE))
-        values[7] = struct.pack("<H", (-sum(UPLOAD_TEST_FILE)) & 0xFFFF)
-        values[11] = bytes(1)
+        bundle = file_upload_payload("file-upload-compressed")
+        values[6] = struct.pack("<I", len(bundle))
+        values[7] = struct.pack("<H", (-sum(bundle)) & 0xFFFF)
+        values[11] = bytes((1,))
     return bytes.fromhex("8E 00 00 00") + values[attribute]
 
 
@@ -1452,7 +1465,7 @@ def main():
             "instance-list-gui": ("instance-list", "instance-list"),
             "lldp-neighbor-gui": ("lldp-neighbor", "lldp-neighbor"),
             "file-info-gui": ("file-info", "file-info"),
-            "file-upload-gui": ("file-info", "file-info-upload", "file-upload"),
+            "file-upload-gui": ("file-info", "file-info-upload", "file-upload-compressed"),
             "explicit-write-gui": ("explicit-write-review", "explicit-write-review", "explicit-write-readback"),
             "explicit-write-gui-current": ("explicit-write-review", "explicit-write-review", "explicit-write-current"),
             "class3-write-gui": ("explicit-write-review", "class3-write", "class3-write"),

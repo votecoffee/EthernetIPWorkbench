@@ -9,7 +9,7 @@ import struct
 import subprocess
 import tomllib
 
-from loopback_adapter import file_upload_payload, sockaddr
+from loopback_adapter import file_upload_payload, gzip_member, sockaddr
 from test_cli import NO_WINDOW, PROFILE, with_adapter
 
 LOCAL = "127.0.0.1"
@@ -573,12 +573,53 @@ def check_file_upload(exe, root):
         assert peer["file_upload_requests"] == [index & 0xFF for index in range(file["transfer_packets"])]
         if case == "rollover":
             assert file["transfer_packets"] == 257
+        if case == "compressed":
+            check_gzip_eds(exe, root, path)
     path = root / "existing.eds"
     path.write_bytes(b"original")
     command = [exe, "fetch-file", LOCAL, LOCAL, "0xC8", path]
     result = subprocess.run(command, capture_output=True, timeout=5, creationflags=NO_WINDOW)
     assert result.returncode == 1 and b"Output already exists" in result.stderr and path.read_bytes() == b"original"
     print("File upload passed sequence wrap, checksum, raw compression, routing, and create-new validation.")
+
+
+def check_gzip_eds(exe, root, fetched):
+    plain = PROFILE.with_suffix(".eds")
+
+    def load(path):
+        return subprocess.run([exe, "eds", path], capture_output=True, encoding="utf-8",
+                              timeout=10, creationflags=NO_WINDOW)
+
+    baseline = load(plain)
+    assert baseline.returncode == 0 and not baseline.stderr, baseline.stderr
+    bundle = load(fetched)
+    assert bundle.returncode == 0 and not bundle.stderr, bundle.stderr
+    assert tomllib.loads(bundle.stdout) == tomllib.loads(baseline.stdout)
+    first = gzip_member(plain.read_bytes(), "one.eds")
+    icon = gzip_member(b"icon", "one.ico")
+    for case, data, error in (
+        ("unnamed", gzip_member(plain.read_bytes()), None),
+        ("icon-first", icon + first, None),
+        ("utf16", gzip_member(plain.read_text("ascii").encode("utf-16"), "unicode.eds"), None),
+        ("truncated-icon", first + icon[:-1], "Invalid EDS gzip member 2"),
+        ("bad-icon-crc", first + icon[:-8] + bytes([icon[-8] ^ 1]) + icon[-7:], "Invalid EDS gzip member 2"),
+        ("trailing", first + b"extra bytes", "Invalid EDS gzip header in member 2"),
+        ("ambiguous", first + gzip_member(plain.read_bytes(), "two.EDS"), "multiple .eds members"),
+        ("missing", icon, "no .eds member"),
+        ("too-many", first + icon * 16, "exceeds 16 members"),
+        ("expanded-too-far", first + gzip_member(bytes(8 * 1024 * 1024), "big.ico"), "expands beyond 8 MiB"),
+        ("source-too-large", first + bytes(8 * 1024 * 1024), "Compressed EDS source exceeds 8 MiB"),
+    ):
+        path = root / f"eds-{case}.bin"
+        path.write_bytes(data)
+        result = load(path)
+        if error:
+            assert result.returncode == 1 and error in result.stderr and not result.stdout, result
+        else:
+            assert result.returncode == 0 and not result.stderr, result
+            assert tomllib.loads(result.stdout) == tomllib.loads(baseline.stdout)
+
+    print("Gzip EDS import matched plain profiles and rejected corrupt, ambiguous, or oversized bundles.")
 
 
 def check_file_object(exe, root):
