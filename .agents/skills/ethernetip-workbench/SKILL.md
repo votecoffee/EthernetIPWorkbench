@@ -12,7 +12,7 @@ Read only the relevant references.
 - For setup, EDS/manual configuration, payload decoding, capture or troubleshooting, read [docs/OPERATIONS.md](../../../docs/OPERATIONS.md).
 - For HTTP, MQTT and shared-memory configuration, use [README.md, Connect other software](../../../README.md#connect-other-software). The operations guide describes freshness and capture ownership.
 - For code changes, source ownership, tests and packaging, read [docs/DEVELOPMENT.md](../../../docs/DEVELOPMENT.md) and the root [AGENTS.md](../../../AGENTS.md).
-- For measurement claims, inspect [VERIFICATION.md](../../../VERIFICATION.md) and the actual run receipt. [ROADMAP.md](../../../ROADMAP.md) records remaining physical acceptance.
+- For device coverage, see the [hardware compatibility matrix](../../../docs/HARDWARE_COMPATIBILITY.md). For measurement claims, inspect [VERIFICATION.md](../../../VERIFICATION.md) and the actual run receipt. [ROADMAP.md](../../../ROADMAP.md) records remaining physical acceptance.
 
 ## Start from current evidence
 

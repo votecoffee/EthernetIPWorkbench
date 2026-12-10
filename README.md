@@ -440,6 +440,8 @@ python tools/test_recovery.py .\target\release\eipmaster-cli.exe .\.local\recove
 
 On Windows 11 build 26100 or later, run `python tools/test_interrupt.py .\target\release\eipmaster-cli.exe .\.local\interrupt-check` to exercise real console signals without opening a window.
 
+See the [hardware compatibility matrix](docs/HARDWARE_COMPATIBILITY.md) for historical bench results, software adapter coverage, and the fields to record on a new bench run.
+
 The [independent OpENer compatibility check](VERIFICATION.md#opener-compatibility) builds a pinned software adapter and runs a headless 60-second input-only capture using the upstream EDS. A separate [Exclusive Owner check](VERIFICATION.md#routed-class-1-exclusive-owner) verifies direct staged-output readback on OpENer and routed ownership on a simulated bridge.
 
 ## Roadmap
@@ -453,6 +455,8 @@ The [roadmap](ROADMAP.md) tracks the single-device preview, multiple adapters, a
 ## Contributing
 
 Use the [issue tracker](https://github.com/votecoffee/EthernetIPWorkbench/issues) for reproducible bugs and feature requests. Include the Windows build, the requested and actual intervals, and sanitized logs or a loopback reproduction when reporting a connection issue.
+
+The hardware compatibility matrix and its per-run evidence format were inspired by Sergio Gallegos’s [hardware compatibility and test program in rust-ethernet-ip](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/docs/HARDWARE_COMPATIBILITY.md).
 
 ## License
 

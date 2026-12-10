@@ -571,6 +571,8 @@ With the adapted fixture and an independent heartbeat producer, two successive t
 
 ## Physical bench acceptance
 
+The [hardware compatibility matrix](docs/HARDWARE_COMPATIBILITY.md) indexes historical physical runs separately from software adapter and simulator results.
+
 Physical-device measurements require a connected bench adapter and verified device settings. First verify the Identity Object and the intended profile, preferably input-only. Confirm output ownership and write permissions before using a profile that owns outputs, asserts Run or sends configuration bytes. Then run the Windows GUI and logger with the requested RPIs and record the Forward_Open actual intervals separately from socket spacing percentiles, longest gap, sequence gaps, timeouts, missed send slots and capture losses. Use a capture at the NIC or switch if wire-level timestamps are required.
 
 For an interoperability run, save the adapter and bridge models, firmware revisions, EDS revision, profile, scanner NIC and route with the report. First establish a direct input-only baseline at a documented RPI. Repeat over the intended route and use the reported connection IDs, O→T destination and first T→O source to correlate both scanner-side traffic directions with the trace. Verify the routed target serial and confirm Forward_Close. For a separately approved owner trial, record the exact initial output and configuration bytes before connecting. Apply one documented output change and confirm it with an independently observed readback. Retain the run report, packet trace and readback together.
