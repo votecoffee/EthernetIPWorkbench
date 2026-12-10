@@ -8,6 +8,12 @@ The package was built and run on Windows 11 Pro x64 build 26200 with an Intel Co
 - The application uses the published Forward_Open and Forward_Close codecs and the core TCP encapsulation and CPF codecs. Its connection worker binds both transports to the selected local IPv4 address. The independent OpENer source identifies 0x8000 as O→T Sockaddr Info and 0x8001 as T→O. Its fixed Class 1 connection size includes the two-byte sequence count. These wire details differ from the crate's stock scanner. [OpENer CPF constants](https://github.com/EIPStackGroup/OpENer/blob/0e1ab7ee5c272950c0dc8daf7793008d7a518912/source/src/enet_encap/cpf.h), [OpENer I/O connection source](https://github.com/EIPStackGroup/OpENer/blob/0e1ab7ee5c272950c0dc8daf7793008d7a518912/source/src/cip/cipioconnection.c), [ODVA CPF wire overview](https://www.odva.org/wp-content/uploads/2020/06/PUB00123R1_Common-Industrial_Protocol_and_Family_of_CIP_Networks.pdf)
 - The prototype has separate producer, receive and CSV writer threads. The deadline producer uses absolute monotonic deadlines, a sleep with a short spin guard, and skips missed slots. The Tokio baseline uses the stock interval policy on the same application packet path and socket. This comparison isolates the scheduler policy. The stock scanner's full stack was evaluated from source and unit tests.
 
+## Windows preview publication and README capture
+
+The v0.1.1 preview tag identifies the Windows x64 executable source at `3cd6d324e0f7`. Both published downloads were fetched from GitHub and matched the published SHA-256 values. The portable ZIP also passed its internal file manifest check. [Release downloads](https://github.com/votecoffee/EthernetIPWorkbench/releases/tag/v0.1.1)
+
+The README image and 23.75-second GIF use application-rendered frames from a hidden Windows GUI session with the included loopback simulator. The input-only run requested 8,000 µs in both directions and received both intervals as 8,000 µs in Forward_Open. The CSV saw 1,527 input packets and wrote 96 rows with on-change capture. The run recorded zero receive sequence gaps and zero buffer overruns, and Forward_Close was confirmed. These figures describe the demo fixture.
+
 ## Simulator timing
 
 The independent Python adapter and the real Windows GUI ran on the same host over localhost, with CSV capture and three-second rotation active. Each run was about 12 seconds. Both directions requested 1,000 µs in both runs and Forward_Open returned 1,000 µs for each direction. All spacing below is in microseconds.

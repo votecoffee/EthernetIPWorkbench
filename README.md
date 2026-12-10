@@ -1,6 +1,12 @@
 # EthernetIPWorkbench _(assembly-scanner)_
 
+<img src="docs/media/logo.png" alt="EthernetIPWorkbench logo" width="72" align="right">
+
 Windows EtherNet/IP Class 1 scanner and CSV assembly logger.
+
+**[Download Windows x64](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.1/EthernetIPWorkbench-win-x64.zip)** · [Watch the loopback demo](#loopback-demo)
+
+![Assembly Scanner showing a live Class 1 loopback connection and decoded assembly inputs](docs/media/workbench.png)
 
 EthernetIPWorkbench is the source repository for the Assembly Scanner desktop application. It opens cyclic IPv4 connections, displays device identity and live assembly data, stages typed output values, and records selected inputs to CSV. The GUI can run separate sessions for multiple adapters in one window. Each device session owns its TCP and UDP sockets, producer, receiver, output buffer and counters. The CSV writer runs independently.
 
@@ -19,7 +25,9 @@ EthernetIPWorkbench is the source repository for the Assembly Scanner desktop ap
 
 ### Portable Windows x64 preview
 
-Extract the preview ZIP and follow the bundled [quick start](QUICKSTART.md). It includes the GUI, CLI, generic loopback examples, and license notices. Use its SHA-256 file to verify the download.
+- [Portable ZIP](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.1/EthernetIPWorkbench-win-x64.zip) with the GUI, CLI, sample profiles, and license notices. Extract it and follow the bundled [quick start](QUICKSTART.md).
+- [Standalone GUI executable](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.1/assembly-scanner.exe) for Windows x64.
+- [SHA-256 checksums](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.1/SHA256SUMS.txt) for both downloads.
 
 To build the same package from a clean checkout matching `origin/main`, use Python 3.11 or newer and the toolchain below.
 
@@ -47,6 +55,12 @@ Launch the executable from the repository root so the sample paths resolve. For 
 ```powershell
 .\target\release\assembly-scanner.exe
 ```
+
+### Loopback demo
+
+![Loopback adapter feeding live Class 1 input into Assembly Scanner, followed by the CSV capture](docs/media/loopback-demo.gif)
+
+The demo uses the project's loopback adapter. It shows live decoded values, negotiated intervals, and the CSV rows produced by the Windows application.
 
 ### Navigate the workbench
 
