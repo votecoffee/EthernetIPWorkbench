@@ -51,7 +51,7 @@ invalid = 0
 timeouts = 0
 skipped_deadlines = 2
 forward_close = {{ outcome = "confirmed" }}
-receive_spacing = {{ intervals = 1, p99_us = {rpi + 50}, max_us = {rpi + 80} }}
+receive_spacing = {{ intervals = 1, p99_us = {rpi + 50}, p999_us = {rpi + 70}, max_us = {rpi + 80} }}
 send_spacing = {{ intervals = 1, p99_us = {rpi + 10}, max_us = {rpi + 20} }}
 connection_timeout = {{ multiplier_code = 3 }}
 identity = {{ vendor = 0, device_type = 12, code = 1, serial = {SERIAL}, major = 1, minor = 0 }}
@@ -105,6 +105,19 @@ def main():
     assert first["timing"]["socket"]["skipped_deadlines"] == 2
     assert first["timing"]["socket"]["receive_spacing"]["p99_us"] == 1050
     assert first["timing"]["csv"]["generations"][0]["spacing"]["p99_us"] == 1000
+    assert first["timing"]["csv"]["generations"][0]["spacing"]["p999_us"] == 1000
+
+    def markdown(paths, status):
+        cli = subprocess.run([*command, "--format", "markdown", "--workload", "GUI active | SSD writer", *paths],
+                             capture_output=True, text=True, timeout=8,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        assert cli.returncode == status, (cli.stdout, cli.stderr)
+        return cli.stdout
+
+    summary = markdown(reports, 0)
+    assert "GUI active &#124; SSD writer" in summary
+    assert "| trial-1 | 1000 | 1000 / 1000 | 1000 / 1000 | 1 | Unavailable | Unavailable | 1050 | 1070 | 1080 | 0 |" in summary
+    assert "| trial-1 | 1000 | 1000 | 2 | 0 | 0 | 0 | 0 |" in summary
 
     repeated = audit([*reports[:3], reports[2]], 1)
     assert any("already used" in error for error in repeated["runs"][3]["errors"])
@@ -121,6 +134,7 @@ def main():
     assert any("timeouts" in error for error in errors)
     assert any("identity differs" in error for error in errors)
     assert not failed["runs"][2]["errors"]
+    assert "| trial-1 | 1000 | 1000 / 1000 | 1000 / 1500 |" in markdown(reports, 1)
 
     missing_part = reports[2].parent / "capture-000002.csv"
     incomplete = missing_part.with_suffix(".fixture")
@@ -128,6 +142,7 @@ def main():
     failed = audit(reports, 1)
     assert any("CSV parts" in error for error in failed["runs"][2]["errors"])
     assert not failed["runs"][3]["errors"]
+    assert "found 1" in markdown(reports, 1)
     print("GUI qualification review verified saved timing, missing parts, identity, RPI, timeout and repeated evidence.")
 
 

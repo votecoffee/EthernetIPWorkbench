@@ -19,7 +19,7 @@ The offline timing and profile work can proceed while the bench device is unavai
 
 The [offline CSV timing audit](docs/OPERATIONS.md#audit-saved-capture-timing) checks the saved capture against the run report and measures spacing within each recorded connection generation.
 
-The [GUI qualification review](docs/OPERATIONS.md#review-saved-gui-qualification-runs) checks the four saved runs together and records issues per trial alongside the timing and CSV measurements.
+The [GUI qualification review](docs/OPERATIONS.md#review-saved-gui-qualification-runs) checks the four saved runs together. Its Markdown summary records the workload, negotiated intervals, receive percentiles through p99.9, sequence gaps, and verified CSV row counts alongside each trial's issues.
 
 ## 0.3 Multiple adapters
 

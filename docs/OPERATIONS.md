@@ -801,6 +801,14 @@ Use the actual report filenames. For a physical review, select `direct` or `swit
 
 The JSON includes an outcome, issues for each run, requested and negotiated intervals, socket spacing, and the independent CSV timing audit. A passing review requires one clean input-only connection per run, a complete every-packet capture, and matching identity, connection settings, and CSV columns across the runs. Scanner skipped send slots remain visible for review. The GUI can disconnect after the recorder detaches, so extra connection packets beyond the CSV window are expected. Use exit code 0 for a pass and 1 for a failed review. The recorded topology is supplied by the operator. Loopback evidence stays under the loopback label.
 
+Add `--format markdown` to produce a comparison table for the three target
+trials and their baseline. Use `--workload` to record the host and NIC setup,
+GUI activity, and capture disk conditions. The summary reports negotiated
+intervals, receive p50/p95/p99/p99.9 and maximum spacing, sequence gaps,
+verified CSV row counts, and writer loss separately. Older records may lack
+the socket p99.9 field. The full JSON retains the saved-row percentiles and
+the individual connection diagnostics.
+
 ## Connect other software
 
 Use [Connect other software](../README.md#connect-other-software) for complete profile keys and the binary layout. Enable feeds per device in [app.integration] or in the GUI. They start with the scanner session, survive automatic reconnect and end when the session ends. Distinct devices need distinct HTTP ports and shared-memory names.

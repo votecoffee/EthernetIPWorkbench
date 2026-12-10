@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from html import escape
 from ipaddress import IPv4Address
 import json
 from pathlib import Path, PureWindowsPath
@@ -129,12 +130,69 @@ def review_trial(path, name, rpi, duration, expected, loopback):
     return result
 
 
+def markdown_summary(report):
+    def cell(value):
+        if value is None:
+            return "Unavailable"
+        return escape(" ".join(str(value).splitlines())).replace("|", "&#124;")
+
+    def row(*values):
+        return "| " + " | ".join(cell(value) for value in values) + " |"
+
+    def intervals(socket, prefix):
+        values = [socket.get(f"{prefix}_{direction}_us") for direction in ("ot", "to")]
+        return " / ".join(map(str, values)) if all(value is not None for value in values) else None
+
+    lines = [
+        "# Class 1 GUI qualification",
+        "",
+        f"Review outcome **{report['outcome']}**. Link path **{report['link_path']}**.",
+        "",
+        "Workload and host conditions",
+        "",
+        cell(report.get("workload")),
+        "",
+        "## Socket timing",
+        "",
+        "| Run | Target (us) | Requested O-to-T / T-to-O (us) | Negotiated O-to-T / T-to-O (us) | T-to-O intervals | p50 (us) | p95 (us) | p99 (us) | p99.9 (us) | Max (us) | Sequence gaps |",
+        "| --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for run in report["runs"]:
+        socket = run.get("timing", {}).get("socket") or {}
+        receive = socket.get("receive_spacing")
+        receive = receive if isinstance(receive, dict) else {}
+        lines.append(row(run["name"], run["target_rpi_us"], intervals(socket, "requested"),
+                         intervals(socket, "actual"), receive.get("intervals"),
+                         *(receive.get(key) for key in ("p50_us", "p95_us", "p99_us", "p999_us", "max_us")),
+                         socket.get("sequence_gaps")))
+    lines.extend([
+        "",
+        "## CSV reconciliation",
+        "",
+        "| Run | Packets in capture window | Saved rows | CSV parts | Writer overruns | Unconfirmed rows | On-change suppressed | Sample index gaps |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for run in report["runs"]:
+        csv_summary = run.get("timing", {}).get("csv", {})
+        lines.append(row(run["name"], *(csv_summary.get(key) for key in
+                         ("seen", "rows", "parts", "buffer_overruns", "unconfirmed_rows",
+                          "on_change_suppressed", "sample_index_gaps"))))
+    lines.extend(["", "## Evidence"])
+    for run in report["runs"]:
+        lines.extend(["", f"- **{run['name']}** · {cell(run['report'])}"])
+        lines.extend(f"  - {cell(error)}" for error in run["errors"])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected", required=True, type=expected_identity, metavar="VENDOR:TYPE:PRODUCT:SERIAL")
     parser.add_argument("--link-path", required=True, choices=("direct", "switched", "loopback"))
     parser.add_argument("--loopback-seconds", type=int, metavar="SECONDS",
                         help="Use one shorter window for all four loopback runs (1–60 seconds)")
+    parser.add_argument("--format", choices=("json", "markdown"), default="json",
+                        help="Output a full JSON review or a Markdown bench summary")
+    parser.add_argument("--workload", help="Recorded host, GUI activity and capture disk conditions for these runs")
     parser.add_argument("reports", type=Path, nargs=4, metavar="REPORT",
                         help="Saved GUI baseline, trial 1, trial 2, and trial 3 reports, in that order")
     args = parser.parse_args()
@@ -159,13 +217,19 @@ def main():
                 run["errors"].append(f"Run {label} differ from the baseline")
 
     passed = not any(run["errors"] for run in runs)
-    print(json.dumps({
+    result = {
         "source": "saved_gui_reports",
         "link_path": args.link_path,
         "expected_identity": dict(zip(IDENTITY_FIELDS, args.expected)),
         "outcome": "passed" if passed else "failed",
         "runs": runs,
-    }, indent=2, allow_nan=False))
+    }
+    if args.workload:
+        result["workload"] = args.workload
+    if args.format == "markdown":
+        print(markdown_summary(result))
+    else:
+        print(json.dumps(result, indent=2, allow_nan=False))
     return 0 if passed else 1
 
 

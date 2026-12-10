@@ -47,12 +47,12 @@ class SavedTiming:
         spacing = {"intervals": intervals, "span_us": span}
         if intervals:
             ordered = sorted(self.intervals.items())
-            for percentile in (50, 95, 99):
-                rank = (intervals * percentile + 99) // 100
+            for name, percentile in (("p50", 500), ("p95", 950), ("p99", 990), ("p999", 999)):
+                rank = (intervals * percentile + 999) // 1000
                 for elapsed, count in ordered:
                     rank -= count
                     if rank <= 0:
-                        spacing[f"p{percentile}_us"] = elapsed
+                        spacing[f"{name}_us"] = elapsed
                         break
             spacing["max_us"] = ordered[-1][0]
         if span:
@@ -210,6 +210,7 @@ def timing_report(document, capture, audit, timings):
             "seen": capture["seen"],
             "on_change_suppressed": capture["unchanged"],
             "buffer_overruns": capture["buffer_overruns"],
+            "unconfirmed_rows": capture.get("unconfirmed_rows"),
             "after_capture_deadline": capture.get("after_capture_deadline"),
             "generations": [timing.summary() for timing in timings],
         },

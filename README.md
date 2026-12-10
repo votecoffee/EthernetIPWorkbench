@@ -458,6 +458,8 @@ Use the [issue tracker](https://github.com/votecoffee/EthernetIPWorkbench/issues
 
 The hardware compatibility matrix and its per-run evidence format were inspired by Sergio Gallegos’s [hardware compatibility and test program in rust-ethernet-ip](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/docs/HARDWARE_COMPATIBILITY.md).
 
+Thanks to Sergio Gallegos and the rust-ethernet-ip contributors for the [benchmark reporting practices](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/docs/HARDWARE_COMPATIBILITY.md#performance-characterization) that informed the GUI qualification summary.
+
 ## License
 
 [MIT © votecoffee](LICENSE)

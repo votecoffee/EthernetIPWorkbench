@@ -15,6 +15,7 @@ pub struct Spacing {
     pub p50_us: u64,
     pub p95_us: u64,
     pub p99_us: u64,
+    pub p999_us: u64,
     pub max_us: u64,
     pub intervals_at_or_over_2x_rpi: u64,
     pub intervals_at_or_over_4x_rpi: u64,
@@ -79,17 +80,18 @@ impl Histogram {
         self.at_or_over_4x += u64::from(us >= self.rpi_us * 4);
     }
     pub(super) fn snapshot(&self) -> Spacing {
-        let mut values = [0; 3];
-        let targets = [50, 95, 99].map(|pct| (self.count * pct).div_ceil(100));
+        let mut values = [0; 4];
+        let targets = [500, 950, 990, 999]
+            .map(|rank| (u128::from(self.count) * rank).div_ceil(1_000) as u64);
         let mut cumulative = 0;
         let mut i = 0;
         for (index, n) in self.bins.iter().enumerate() {
             cumulative += n;
-            while i < 3 && cumulative >= targets[i] {
+            while i < targets.len() && cumulative >= targets[i] {
                 values[i] = Self::bucket_upper(index).min(self.max);
                 i += 1;
             }
-            if i == 3 {
+            if i == targets.len() {
                 break;
             }
         }
@@ -105,10 +107,31 @@ impl Histogram {
             p50_us: values[0],
             p95_us: values[1],
             p99_us: values[2],
+            p999_us: values[3],
             max_us: self.max,
             intervals_at_or_over_2x_rpi: self.at_or_over_2x,
             intervals_at_or_over_4x_rpi: self.at_or_over_4x,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spacing_reports_p999_separately_from_p99_and_max() {
+        let mut spacing = Histogram::new(1_000);
+        for (count, us) in [(990, 1_000), (8, 1_200), (1, 5_000), (1, 6_000)] {
+            for _ in 0..count {
+                spacing.add(Duration::from_micros(us));
+            }
+        }
+        let summary = spacing.snapshot();
+        assert_eq!(summary.intervals, 1_000);
+        assert_eq!(summary.p99_us, 1_000);
+        assert_eq!(summary.p999_us, 5_000);
+        assert_eq!(summary.max_us, 6_000);
     }
 }
 
