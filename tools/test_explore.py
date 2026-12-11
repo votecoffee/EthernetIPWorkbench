@@ -1662,6 +1662,8 @@ def check_split_packets(exe, root, source):
             for index, name in enumerate(names)
         ), encoding="utf-8")
         flags = [packet_flag, "--connected"] if connected else [packet_flag]
+        if missing_reply:
+            flags.append("--split-on-size-rejection")
         command = [exe, "read-saved-all", profile, *flags]
         preflight = subprocess.run([*command, "--plan"], capture_output=True, text=True,
                                    timeout=4, creationflags=NO_WINDOW, check=True)
@@ -1791,6 +1793,82 @@ def check_split_packets(exe, root, source):
                                      capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
     assert sequential_plan.returncode == 1 and "--plan requires --multiple-service-packet" in sequential_plan.stderr
     print("Offline plans and packet reports matched direct, routed and Class 3 CIP request and reply sizes.")
+
+
+def check_size_rejection_splits(exe, root, source):
+    route = "1/2/2/192.0.2.100/1/0"
+    packet_flag = "--multiple-service-packet"
+    split_flag = "--split-on-size-rejection"
+
+    def run_case(name, mode, *, via=None, connected=False, opt_in=None, count=7):
+        profile = root / f"{name}.toml"
+        shared_route = f'route = "{via}"\n' if via else ""
+        preference = "\n[app]\ncip_split_on_size_rejection = true\n" if opt_in == "profile" else ""
+        profile.write_text(source + preference + "".join(
+            f'\n[[app.cip_reads]]\nname = "Read {index}"\n{shared_route}'
+            'path = { class = 1, instance = 1, attribute = 6 }\n'
+            for index in range(1, count + 1)
+        ), encoding="utf-8")
+        flags = [packet_flag]
+        if connected:
+            flags.append("--connected")
+        if opt_in == "flag":
+            flags.append(split_flag)
+        result, peer = with_adapter(root, name, [exe, "read-saved-all", profile, *flags], mode)
+        assert peer["registrations"] == 1 and peer["unregistered"]
+        assert peer["forward_close"] == connected
+        return result, peer
+
+    expected_attempts = [(1, 7), (1, 3), (1, 1), (2, 2), (4, 4), (4, 2), (6, 2)]
+    for name, mode, via, connected, opt_in, status, side in (
+        ("adaptive-direct", "multiple-service-split-direct", None, False, "flag", 0x1A, "target"),
+        ("adaptive-router", "multiple-service-split-router", route, False, "profile", 0x1B, "router"),
+        ("adaptive-class3", "class3-routed-packet-split", route, True, "flag", 0x1B, "target"),
+    ):
+        result, peer = run_case(name, mode, via=via, connected=connected, opt_in=opt_in)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        report = json.loads(result.stdout)
+        assert "packet_error" not in report and "failed_packet" not in report
+        assert [read["name"] for read in report["results"]] == [f"Read {i}" for i in range(1, 8)]
+        assert all(read["status"] == "success" for read in report["results"])
+        assert report.get("forward_close") == ({"outcome": "confirmed"} if connected else None)
+        attempts = report["packet_exchanges"]
+        assert [(p["first_read"], p["read_count"]) for p in attempts] == expected_attempts
+        requests = peer["connected_requests" if connected else "explicit_requests"]
+        assert [p["request_bytes"] for p in attempts] == [len(bytes.fromhex(p)) for p in requests]
+        for packet in attempts:
+            if packet["read_count"] > 2:
+                assert not packet["decoded"] and packet["reply_bytes"] == 6
+                assert packet["split_rejection"] == {
+                    "general_status": status, "extended_status": [0x0126], "reply_from": side,
+                }
+            else:
+                assert packet["decoded"] and "split_rejection" not in packet
+
+    result, peer = run_case("adaptive-disabled", "multiple-service-split-direct")
+    assert result.returncode == 1 and not result.stdout and "0x1A" in result.stderr
+    assert len(peer["explicit_requests"]) == 1
+
+    result, peer = run_case("adaptive-single-too-large", "multiple-service-split-single-too-large",
+                            opt_in="flag", count=3)
+    report = json.loads(result.stdout)
+    assert result.returncode == 1 and report["results"] == []
+    assert report["failed_packet"] == {"first_read": 1, "read_count": 1, "reply_from": "target"}
+    assert report["packet_error"] == {"general_status": 0x1A, "extended_status": [0x0126]}
+    assert len(peer["explicit_requests"]) == 2
+    assert [p["read_count"] for p in report["packet_exchanges"]] == [3, 1]
+    assert report["packet_exchanges"][0]["split_rejection"]["general_status"] == 0x1A
+    assert "split_rejection" not in report["packet_exchanges"][1]
+
+    result, peer = run_case("adaptive-other-error", "class3-routed-packet-unsupported",
+                            via=route, connected=True, opt_in="flag")
+    report = json.loads(result.stdout)
+    assert result.returncode == 1 and report["packet_error"]["general_status"] == 8
+    assert len(peer["connected_requests"]) == 1 and "split_rejection" not in report["packet_exchanges"][0]
+    result, peer = run_case("adaptive-malformed", "multiple-service-split-malformed", opt_in="flag")
+    assert result.returncode == 1 and not result.stdout and "CIP" in result.stderr
+    assert len(peer["explicit_requests"]) == 1
+    print("Size-rejection recovery preserved read order, CIP rejections, size measurements and Class 3 close.")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -2258,6 +2336,7 @@ def main():
     assert "connected_requests" not in peer and not peer["forward_close"]
 
     check_split_packets(exe, root, source)
+    check_size_rejection_splits(exe, root, source)
 
     for label, route in (("direct", None), ("routed", multi_hop)):
         large = root / f"class3-large-{label}.toml"

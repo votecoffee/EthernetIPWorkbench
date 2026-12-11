@@ -78,6 +78,12 @@ pub(super) fn controls(
             });
         });
     }
+    if matches!(mode, SavedReadMode::Packet | SavedReadMode::ConnectedPacket) {
+        ui.add_enabled_ui(ready, |ui| {
+            ui.checkbox(&mut preferences.cip_split_on_size_rejection, "Split on CIP packet size rejection")
+                .on_hover_text("Retry a rejected group of saved reads in smaller packets on the same session when CIP returns 0x1A or 0x1B.");
+        });
+    }
     let reads = &preferences.cip_reads;
     let route_error = mode.validate_routes(reads).err();
     let preview = (!reads.is_empty()
@@ -271,7 +277,15 @@ fn show_packet_exchanges(ui: &mut Ui, exchanges: &[ReadPacketExchange]) {
                             .reply_bytes
                             .map_or_else(|| "Unavailable".into(), |bytes| bytes.to_string()),
                     );
-                    if exchange.decoded {
+                    if let Some(rejection) = &exchange.split_rejection {
+                        ui.colored_label(
+                            AMBER,
+                            format!(
+                                "Split · CIP 0x{:02X} · {}",
+                                rejection.general_status, rejection.reply_from
+                            ),
+                        );
+                    } else if exchange.decoded {
                         ui.label("Decoded");
                     } else {
                         ui.colored_label(AMBER, "Failed");

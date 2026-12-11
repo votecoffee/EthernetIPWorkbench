@@ -3,7 +3,7 @@ use super::{
     SavedReadBatch, SavedReadMode, SavedReadOutcome, SavedReadResult, cip_data,
     connected::connection_path, le16, protocol, read_message, reply_body, validate_saved_reads,
 };
-use std::net::Ipv4Addr;
+use std::{collections::VecDeque, net::Ipv4Addr, ops::Range};
 
 const SERVICE: u8 = 0x0a;
 const EMBEDDED_SERVICE_ERROR: u8 = 0x1e;
@@ -75,6 +75,38 @@ pub struct SavedReadSizes {
     pub unconnected: UnconnectedPacketLimit,
 }
 
+/// Live saved-read options. Packet splitting is disabled by default.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SavedReadOptions {
+    pub sizes: SavedReadSizes,
+    pub split_on_size_rejection: bool,
+}
+
+/// A whole-packet CIP size rejection that caused a split.
+#[derive(Debug, serde::Serialize)]
+pub struct PacketSizeRejection {
+    pub general_status: u8,
+    pub extended_status: Vec<u16>,
+    pub reply_from: &'static str,
+}
+
+pub(super) fn packet_size_rejection(
+    error: &EipError,
+    reply_from: &'static str,
+) -> Option<PacketSizeRejection> {
+    match error {
+        EipError::Cip {
+            status: status @ (0x1a | 0x1b),
+            ext,
+        } => Some(PacketSizeRejection {
+            general_status: *status,
+            extended_status: ext.clone(),
+            reply_from,
+        }),
+        _ => None,
+    }
+}
+
 /// Offline estimate for one direct or routed Multiple Service Packet batch.
 #[derive(Debug, serde::Serialize)]
 pub struct SavedReadPacketPlan {
@@ -88,7 +120,7 @@ pub struct SavedReadPacketPlan {
 }
 
 /// One proposed packet. Read numbers are one-based and follow the saved order.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Copy, Debug, serde::Serialize)]
 pub struct ReadPacketEstimate {
     pub first_read: usize,
     pub read_count: usize,
@@ -108,6 +140,8 @@ pub struct ReadPacketExchange {
     pub reply_bytes: Option<usize>,
     /// True if the embedded results were decoded, including embedded rejections.
     pub decoded: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split_rejection: Option<PacketSizeRejection>,
 }
 
 pub(super) struct PacketExecution<E> {
@@ -127,7 +161,16 @@ impl ReadPacketEstimate {
         }
     }
 
-    fn range(&self) -> std::ops::Range<usize> {
+    fn with_read(mut self, request: &[u8], read: &SavedRead) -> Self {
+        self.request_bytes += OFFSET_BYTES + request.len();
+        self.estimated_reply_bytes +=
+            OFFSET_BYTES + CIP_REPLY_HEADER + usize::from(read.reply_bytes.unwrap_or(0));
+        self.read_count += 1;
+        self.replies_without_size += usize::from(read.reply_bytes.is_none());
+        self
+    }
+
+    fn range(&self) -> Range<usize> {
         let start = self.first_read - 1;
         start..start + self.read_count
     }
@@ -192,18 +235,14 @@ impl PacketReads {
         let mut packets = Vec::new();
         let mut packet = ReadPacketEstimate::new(0, route_overhead);
         for (index, (read, request)) in reads.iter().zip(&requests).enumerate() {
-            let request_cost = OFFSET_BYTES + request.len();
-            let reply_cost =
-                OFFSET_BYTES + CIP_REPLY_HEADER + usize::from(read.reply_bytes.unwrap_or(0));
-            if packet.request_bytes + request_cost > limit
-                || packet.estimated_reply_bytes + reply_cost > limit
-            {
+            let candidate = packet.with_read(request, read);
+            if candidate.request_bytes > limit || candidate.estimated_reply_bytes > limit {
                 if packet.read_count > 0 {
                     packets.push(packet);
                 }
-                packet = ReadPacketEstimate::new(index, route_overhead);
-                let request_bytes = packet.request_bytes + request_cost;
-                let reply_bytes = packet.estimated_reply_bytes + reply_cost;
+                packet = ReadPacketEstimate::new(index, route_overhead).with_read(request, read);
+                let request_bytes = packet.request_bytes;
+                let reply_bytes = packet.estimated_reply_bytes;
                 if request_bytes > limit {
                     return Err(format!(
                         "Saved read {:?} needs {request_bytes} CIP request bytes in one packet. The limit is {limit} bytes.",
@@ -216,11 +255,9 @@ impl PacketReads {
                         read.name
                     ));
                 }
+            } else {
+                packet = candidate;
             }
-            packet.request_bytes += request_cost;
-            packet.estimated_reply_bytes += reply_cost;
-            packet.read_count += 1;
-            packet.replies_without_size += usize::from(read.reply_bytes.is_none());
         }
         packets.push(packet);
         Ok(Self {
@@ -237,9 +274,21 @@ impl PacketReads {
         })
     }
 
+    fn estimate_range(&self, range: Range<usize>, reads: &[SavedRead]) -> ReadPacketEstimate {
+        let initial = ReadPacketEstimate::new(range.start, self.plan.route_request_overhead_bytes);
+        self.requests[range]
+            .iter()
+            .zip(reads)
+            .fold(initial, |packet, (request, read)| {
+                packet.with_read(request, read)
+            })
+    }
+
     pub(super) fn execute<E>(
         &self,
         reads: Vec<SavedRead>,
+        split_on_size_rejection: bool,
+        size_rejection: impl Fn(&E) -> Option<PacketSizeRejection>,
         mut exchange: impl FnMut(
             &[u8],
             &[Vec<u8>],
@@ -252,15 +301,23 @@ impl PacketReads {
             exchanges: Vec::with_capacity(self.plan.packets.len()),
         };
         let mut reads = reads.into_iter();
-        for packet in &self.plan.packets {
+        let mut pending: VecDeque<_> = self.plan.packets.iter().copied().collect();
+        while let Some(packet) = pending.pop_front() {
             let range = packet.range();
             let requests = &self.requests[range.clone()];
             let mut reply_bytes = None;
             let outcome = exchange(&request_packet(requests), requests, &mut reply_bytes);
+            let split_rejection = if split_on_size_rejection && packet.read_count > 1 {
+                outcome.as_ref().err().and_then(&size_rejection)
+            } else {
+                None
+            };
+            let split = split_rejection.is_some();
             execution.exchanges.push(ReadPacketExchange {
-                estimate: packet.clone(),
+                estimate: packet,
                 reply_bytes,
                 decoded: outcome.is_ok(),
+                split_rejection,
             });
             match outcome {
                 Ok(outcomes) => execution.results.extend(
@@ -270,6 +327,16 @@ impl PacketReads {
                         .zip(outcomes)
                         .map(|(request, outcome)| SavedReadResult { request, outcome }),
                 ),
+                Err(_) if split => {
+                    // Successful ranges consume reads. A rejected range leaves its reads pending.
+                    let half = packet.read_count / 2;
+                    let mid = range.start + half;
+                    let remaining = reads.as_slice();
+                    pending.push_front(
+                        self.estimate_range(mid..range.end, &remaining[half..packet.read_count]),
+                    );
+                    pending.push_front(self.estimate_range(range.start..mid, &remaining[..half]));
+                }
                 Err(error) => {
                     execution.failure = Some((range, error));
                     break;
@@ -304,7 +371,7 @@ pub fn run_saved_reads_packet(
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
 ) -> std::result::Result<SavedReadBatch, String> {
-    let packet = run_unconnected_packets(adapter, local, reads, SavedReadSizes::default())?;
+    let packet = run_unconnected_packets(adapter, local, reads, SavedReadOptions::default())?;
     match packet.failure {
         Some((_, error)) => Err(packet_error_message(
             packet.route.as_ref(),
@@ -319,14 +386,21 @@ pub(super) fn run_unconnected_packets(
     adapter: Ipv4Addr,
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
-    sizes: SavedReadSizes,
+    options: SavedReadOptions,
 ) -> std::result::Result<UnconnectedPacketBatch, String> {
-    let plan = PacketReads::plan(&reads, SavedReadMode::Packet, sizes)?;
+    let plan = PacketReads::plan(&reads, SavedReadMode::Packet, options.sizes)?;
     let route = plan.plan.route.as_ref();
     let mut reader = Reader::connect(adapter, local).map_err(|error| error.to_string())?;
-    let execution = plan.execute(reads, |packet, requests, reply_bytes| {
-        reader.read_packet(packet, requests, route, reply_bytes)
-    });
+    let execution = plan.execute(
+        reads,
+        options.split_on_size_rejection,
+        |error| match error {
+            RoutedReadError::Target(error) => packet_size_rejection(error, "target"),
+            RoutedReadError::Router(error) => packet_size_rejection(error, "router"),
+            RoutedReadError::Exchange(_) => None,
+        },
+        |packet, requests, reply_bytes| reader.read_packet(packet, requests, route, reply_bytes),
+    );
     Ok(UnconnectedPacketBatch {
         batch: SavedReadBatch {
             adapter_or_bridge: adapter,

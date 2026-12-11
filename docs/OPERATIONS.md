@@ -601,13 +601,25 @@ For the same preview without opening a connection, run:
 
 The CLI prints JSON from the same planner used for live reads. Exit code 0 means the profile could be packed before I/O. Device service support and actual reply lengths still need a live result. An unhinted reply contributes framing bytes only.
 
+#### Split a packet after a CIP size rejection
+
+In either Multiple Service Packet mode, enable **Split on CIP packet size rejection** under **Explore → Saved reads**. The named profile saves the setting as `[app].cip_split_on_size_rejection = true`. It defaults to off. To enable splitting for one CLI run, use:
+
+~~~powershell
+.\target\release\eipmaster-cli.exe read-saved-all .local\device.toml --multiple-service-packet --split-on-size-rejection
+~~~
+
+Add `--connected` for Class 3. The scanner splits a whole-packet rejection into two smaller groups when CIP reports request packet too large (`0x1A`) or response packet too large (`0x1B`). It sends the left group first and keeps the same TCP session, route and Class 3 connection. A single-read packet rejection, another whole-packet error, or loss of the session stops the batch. Use this option where repeating a read is acceptable. Values read in a retry are sampled later. [CIP general status codes](https://literature.rockwellautomation.com/idc/groups/literature/documents/um/1444-um001_-en-p.pdf#page=541)
+
+The offline plan shows the initial groups. After a live run, `packet_exchanges` retains the rejected packet with its original CIP status, extended status words and source under `split_rejection`. Its smaller attempts follow it in chronological order. The `results` list remains in saved-read order. A fully recovered batch can exit successfully when every read succeeds and any Class 3 close is confirmed. A terminal rejection still appears as a separate packet error.
+
 #### Compare estimated and observed packet sizes
 
 After running either Multiple Service Packet mode, open **Saved read results → Packet sizes**. Compare each packet's encoded request length, estimated reply length, and observed reply length. The saved JSON and CLI result contain the same measurements in `packet_exchanges`, in attempt order.
 
 The request includes the Unconnected Send wrapper and route where used. Sizes count CIP bytes. EtherNet/IP encapsulation, CPF, and the two-byte Class 3 sequence are outside that count. A router error reply can have a measurable CIP size. When an exchange cannot provide CIP data, `reply_bytes` is `null`. A first-packet unconnected failure still appears as an error and includes the request size and any available reply size.
 
-`decoded = true` means the embedded result table was decoded. Review individual read statuses for embedded rejections. A whole-packet failure retains earlier measurements and results. Later unsent packets have no measurements. The report keeps Forward_Close separate for Class 3.
+`decoded = true` means the embedded result table was decoded. Review individual read statuses for embedded rejections. A terminal whole-packet failure retains earlier measurements and results. With size-rejection splitting enabled, `split_rejection` describes a rejected attempt that the scanner retried in smaller groups. The measurement list covers attempted packets. The report keeps Forward_Close separate for Class 3.
 
 #### Supply expected reply lengths
 

@@ -1210,6 +1210,8 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                     cip = multiple_service_reply(message, attrs)
                 else:
                     cip = identity_attribute_reply(message, attrs)
+                if mode == "class3-routed-packet-split" and struct.unpack_from("<H", message, 6)[0] > 2:
+                    cip = bytes.fromhex("8A 00 1B 01 26 01")
                 if mode == "class3-routed-packet-unsupported":
                     cip = bytes.fromhex("8A 00 08 00")
                 elif mode == "class3-routed-packet-second-reject" and len(requests) == 2:
@@ -1249,6 +1251,16 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                         result = routed_packet_reply(cip, attrs, report)
                     else:
                         result = multiple_service_reply(cip, attrs)
+                    if mode == "multiple-service-split-direct" and struct.unpack_from("<H", cip, 6)[0] > 2:
+                        result = bytes.fromhex("8A 00 1A 01 26 01")
+                    elif mode == "multiple-service-split-router":
+                        _, inner = routed_request(cip)
+                        if struct.unpack_from("<H", inner, 6)[0] > 2:
+                            result = bytes.fromhex("D2 00 1B 01 26 01")
+                    elif mode == "multiple-service-split-single-too-large":
+                        result = bytes.fromhex("8A 00 1A 01 26 01")
+                    elif mode == "multiple-service-split-malformed":
+                        result = bytes.fromhex("8A 00 1A 01")
                     report.setdefault("explicit_reply_sizes", []).append(len(result))
                     response = rr_reply(result)
                     tcp.sendall(struct.pack("<HHII8sI", cmd, len(response), SESSION, 0, ctx, 0) + response)
@@ -1529,6 +1541,8 @@ def main():
         "identity-then-owner", "routed-owner", "routed-large-owner",
         "routed-owner-replacement", "routed-owner-unexpected-peer",
         "explicit", "saved-reads", "multiple-service", "multiple-service-second-reject", "multiple-service-second-eof",
+        "multiple-service-split-direct", "multiple-service-split-router", "multiple-service-split-single-too-large",
+        "multiple-service-split-malformed",
         "large-keyed", "routed", "variable-input", "large-variable-input",
         "attribute-list", "attribute-list-mixed", "attribute-list-malformed", "attribute-list-unsupported",
         "class-info", "class-info-malformed", "class-info-empty", "port-info", "port-info-optional", "port-info-malformed",
@@ -1588,7 +1602,7 @@ def main():
         "explicit-write-current-no-reply", "explicit-write-current-router", "explicit-write-gui-current",
         "class3-packet", "class3-packet-close-reject",
         "class3-routed", "class3-routed-extended-port", "class3-routed-open-reject",
-        "class3-routed-packet", "class3-routed-packet-unsupported", "class3-routed-packet-second-reject",
+        "class3-routed-packet", "class3-routed-packet-unsupported", "class3-routed-packet-second-reject", "class3-routed-packet-split",
         "class3-sized", "class3-large-packet", "class3-routed-large-packet", "class3-large-open-reject",
         "class3-write", "class3-routed-large-write", "class3-write-open-reject",
         "class3-write-close-reject", "class3-write-bad-sequence", "class3-write-gui",

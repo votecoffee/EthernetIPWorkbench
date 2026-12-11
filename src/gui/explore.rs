@@ -857,12 +857,14 @@ impl Device {
                         let nic = *nic;
                         let reads = self.preferences.cip_reads.clone();
                         let mode = explorer.batch_mode;
-                        let sizes = self.preferences.saved_read_sizes();
+                        let options = self.preferences.saved_read_options();
                         explorer.saved_batch = None;
                         explorer.saved_report = None;
                         explorer.start(move || {
-                            explicit::run_saved_reads_with_sizes(adapter, nic, reads, mode, sizes)
-                                .map(Response::Batch)
+                            explicit::run_saved_reads_with_options(
+                                adapter, nic, reads, mode, options,
+                            )
+                            .map(Response::Batch)
                         });
                     }
                     _ => {

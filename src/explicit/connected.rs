@@ -1,5 +1,6 @@
 use super::multiple::{
     FailedReadPacket, PacketReads, ReadPacketExchange, SavedReadSizes, decode_packet,
+    packet_size_rejection,
 };
 use super::{
     Command, EipError, Envelope, Item, MAX_CIP_PATH_BYTES, Result, Route, RoutedReadError,
@@ -138,7 +139,7 @@ pub fn run_saved_reads_connected_packet(
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
 ) -> std::result::Result<ConnectedPacketBatch, String> {
-    run_connected_packet_sized(adapter, local, reads, Class3Size::default())
+    run_connected_packet_sized(adapter, local, reads, Class3Size::default(), false)
 }
 
 pub(super) fn run_connected_packet_sized(
@@ -146,6 +147,7 @@ pub(super) fn run_connected_packet_sized(
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
     size: Class3Size,
+    split_on_size_rejection: bool,
 ) -> std::result::Result<ConnectedPacketBatch, String> {
     let sizes = SavedReadSizes {
         class3: size,
@@ -154,12 +156,17 @@ pub(super) fn run_connected_packet_sized(
     let plan = PacketReads::plan(&reads, SavedReadMode::ConnectedPacket, sizes)?;
     let route = plan.plan.route.as_ref();
     let (execution, forward_close) = with_connection(adapter, local, route, size, |connection| {
-        plan.execute(reads, |packet, requests, reply_bytes| {
-            connection.exchange(packet, |data| {
-                *reply_bytes = Some(data.len());
-                decode_packet(data, requests)
-            })
-        })
+        plan.execute(
+            reads,
+            split_on_size_rejection,
+            |error| packet_size_rejection(error, "target"),
+            |packet, requests, reply_bytes| {
+                connection.exchange(packet, |data| {
+                    *reply_bytes = Some(data.len());
+                    decode_packet(data, requests)
+                })
+            },
+        )
     })
     .map_err(|error| error.to_string())?;
     let (packet_error, failed_packet) = match execution.failure {

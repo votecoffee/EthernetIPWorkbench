@@ -2355,6 +2355,51 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode multiple-service-split-router"]
+    fn explore_splits_saved_reads_after_a_router_size_rejection() {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.0);
+        let size = egui::vec2(1240.0, 1100.0);
+        let mut device = explore_device(&[
+            ("Name", 7, Some("1/3")),
+            ("Serial", 6, Some("1/3")),
+            ("Vendor", 1, Some("1/3")),
+        ]);
+        click(&mut device, &ctx, size, "Saved reads");
+        click(&mut device, &ctx, size, "Unconnected sequential");
+        click(
+            &mut device,
+            &ctx,
+            size,
+            "Unconnected Multiple Service Packet",
+        );
+        click(
+            &mut device,
+            &ctx,
+            size,
+            "Split on CIP packet size rejection",
+        );
+        assert!(device.preferences.cip_split_on_size_rejection);
+        click(&mut device, &ctx, size, "Read all saved");
+        wait_for_explore(&mut device);
+        click(&mut device, &ctx, size, "Saved read results");
+        click(&mut device, &ctx, size, "Packet sizes");
+        assert!(
+            draw(&mut device, &ctx, size)
+                .iter()
+                .any(|(text, _)| text == "Split · CIP 0x1B · router")
+        );
+        let report = save_explore_report(&mut device, &ctx, size);
+        assert_eq!(report["results"].as_array().unwrap().len(), 3);
+        assert_eq!(report["packet_exchanges"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            report["packet_exchanges"][0]["split_rejection"]["general_status"],
+            0x1B
+        );
+        assert!(report.get("packet_error").is_none());
+    }
+
+    #[test]
     #[ignore = "requires tools/loopback_adapter.py --mode class3-packet-close-reject"]
     fn explore_displays_connected_packet_results_and_rejected_close() {
         let (mut device, ctx, size) = explore_connected_packet("127.0.0.1", None, 504);

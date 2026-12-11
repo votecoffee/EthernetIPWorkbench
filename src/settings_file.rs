@@ -1,6 +1,6 @@
 use crate::{
     capture, eds,
-    explicit::{Class3Size, SavedReadSizes, UnconnectedPacketLimit},
+    explicit::{Class3Size, SavedReadOptions, SavedReadSizes, UnconnectedPacketLimit},
     integration,
     model::Settings,
     scanner::Schedule,
@@ -29,6 +29,8 @@ pub struct Preferences {
     pub cip_class3_size: Class3Size,
     #[serde(skip_serializing_if = "UnconnectedPacketLimit::is_default")]
     pub cip_unconnected_packet_limit: UnconnectedPacketLimit,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cip_split_on_size_rejection: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cip_reads: Vec<crate::explicit::SavedRead>,
 }
@@ -46,6 +48,7 @@ impl Default for Preferences {
             integration: integration::Options::default(),
             cip_class3_size: Class3Size::default(),
             cip_unconnected_packet_limit: UnconnectedPacketLimit::default(),
+            cip_split_on_size_rejection: false,
             cip_reads: Vec::new(),
         }
     }
@@ -56,6 +59,13 @@ impl Preferences {
         SavedReadSizes {
             class3: self.cip_class3_size,
             unconnected: self.cip_unconnected_packet_limit,
+        }
+    }
+
+    pub fn saved_read_options(&self) -> SavedReadOptions {
+        SavedReadOptions {
+            sizes: self.saved_read_sizes(),
+            split_on_size_rejection: self.cip_split_on_size_rejection,
         }
     }
 

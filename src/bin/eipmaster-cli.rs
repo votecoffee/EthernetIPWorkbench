@@ -74,6 +74,7 @@ Usage:
   eipmaster-cli write-receipt <receipt-or-check.json> [--check-current]
   eipmaster-cli read-saved <settings.toml> <name>
   eipmaster-cli read-saved-all <settings.toml> [--multiple-service-packet] [--connected] [--plan]
+      [--split-on-size-rejection]
   eipmaster-cli capture <settings.toml> <new-output-dir> <seconds> <vendor:type:product[:serial]>
   eipmaster-cli serve <settings.toml> <vendor:type:product[:serial]> [<seconds>]
   eipmaster-cli qualify <settings.toml> <new-output-dir> <direct|switched|loopback> <vendor:type:product:serial> [<loopback-seconds>]
@@ -547,17 +548,21 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             )
         }
         [command, profile, options @ ..] if command == "read-saved-all" => {
-            let (mut connected, mut grouped, mut preview) = (false, false, false);
+            let (mut connected, mut grouped, mut preview, mut split) = (false, false, false, false);
             for option in options {
                 match option.to_str() {
                     Some("--connected") if !connected => connected = true,
                     Some("--multiple-service-packet") if !grouped => grouped = true,
                     Some("--plan") if !preview => preview = true,
+                    Some("--split-on-size-rejection") if !split => split = true,
                     _ => return Err(USAGE.into()),
                 }
             }
             if preview && !grouped {
                 return Err("--plan requires --multiple-service-packet".into());
+            }
+            if split && !grouped {
+                return Err("--split-on-size-rejection requires --multiple-service-packet".into());
             }
             let mode = match (connected, grouped) {
                 (false, false) => SavedReadMode::Sequential,
@@ -571,12 +576,14 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             if preview {
                 return reads::show_packet_plan(&app.cip_reads, mode, sizes);
             }
+            let mut options = app.saved_read_options();
+            options.split_on_size_rejection |= split;
             reads::all(
                 settings.device_ip,
                 settings.local_ip,
                 app.cip_reads,
                 mode,
-                sizes,
+                options,
             )
         }
         [command, path] if command == "eds" => {

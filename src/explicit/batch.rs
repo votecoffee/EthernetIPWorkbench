@@ -2,8 +2,8 @@ use super::{
     Class3Size, EipError, ReadPath, Reader, Route, RoutedReadError, SavedRead,
     connected::{ConnectedReadBatch, run_connected_packet_sized, run_connected_sized},
     multiple::{
-        FailedReadPacket, ReadPacketExchange, SavedReadSizes, UnconnectedPacketLimit,
-        packet_error_message, run_unconnected_packets,
+        FailedReadPacket, ReadPacketExchange, SavedReadOptions, SavedReadSizes,
+        UnconnectedPacketLimit, packet_error_message, run_unconnected_packets,
     },
     validate_saved_reads,
 };
@@ -225,14 +225,37 @@ pub fn run_saved_reads_with_sizes(
     mode: SavedReadMode,
     sizes: SavedReadSizes,
 ) -> Result<SavedReadReport, String> {
+    run_saved_reads_with_options(
+        adapter,
+        local,
+        reads,
+        mode,
+        SavedReadOptions {
+            sizes,
+            ..Default::default()
+        },
+    )
+}
+
+/// Run saved reads with configurable budgets and optional size-rejection splitting.
+pub fn run_saved_reads_with_options(
+    adapter: Ipv4Addr,
+    local: Ipv4Addr,
+    reads: Vec<SavedRead>,
+    mode: SavedReadMode,
+    options: SavedReadOptions,
+) -> Result<SavedReadReport, String> {
+    let sizes = options.sizes;
     let report = match mode {
         SavedReadMode::Sequential => {
             SavedReadReport::new(mode, run_saved_reads(adapter, local, reads)?)
         }
         SavedReadMode::Packet => {
-            let packet = run_unconnected_packets(adapter, local, reads, sizes)?;
+            let packet = run_unconnected_packets(adapter, local, reads, options)?;
             let (packet_error, failed_packet) = match packet.failure {
-                Some((_, error)) if packet.batch.results.is_empty() => {
+                Some((_, error))
+                    if packet.batch.results.is_empty() && packet.packet_exchanges.len() == 1 =>
+                {
                     return Err(packet_error_message(
                         packet.route.as_ref(),
                         &error,
@@ -262,7 +285,13 @@ pub fn run_saved_reads_with_sizes(
             run_connected_sized(adapter, local, reads, sizes.class3)?,
         ),
         SavedReadMode::ConnectedPacket => {
-            let packet = run_connected_packet_sized(adapter, local, reads, sizes.class3)?;
+            let packet = run_connected_packet_sized(
+                adapter,
+                local,
+                reads,
+                sizes.class3,
+                options.split_on_size_rejection,
+            )?;
             SavedReadReport {
                 packet_error: packet.packet_error,
                 failed_packet: packet.failed_packet,

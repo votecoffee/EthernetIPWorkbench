@@ -1,7 +1,7 @@
 use assembly_scanner::{
     explicit::{
-        ReadPath, Reader, Route, SavedRead, SavedReadMode, SavedReadSizes,
-        plan_saved_read_packets_with_sizes, read_reply_document, run_saved_reads_with_sizes,
+        ReadPath, Reader, Route, SavedRead, SavedReadMode, SavedReadOptions, SavedReadSizes,
+        plan_saved_read_packets_with_sizes, read_reply_document, run_saved_reads_with_options,
     },
     model::Selection,
 };
@@ -44,9 +44,9 @@ pub(super) fn all(
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
     mode: SavedReadMode,
-    sizes: SavedReadSizes,
+    options: SavedReadOptions,
 ) -> Result<bool, String> {
-    let report = run_saved_reads_with_sizes(adapter, local, reads, mode, sizes)?;
+    let report = run_saved_reads_with_options(adapter, local, reads, mode, options)?;
     println!("{}", report.report_json()?);
     Ok(report.is_complete())
 }
