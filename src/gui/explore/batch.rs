@@ -1,7 +1,7 @@
 use super::*;
 use assembly_scanner::explicit::{
-    SavedReadOutcome, SavedReadPacketPlan, SavedReadResult, UnconnectedPacketLimit,
-    plan_saved_read_packets_with_sizes,
+    ReadPacketExchange, SavedReadOutcome, SavedReadPacketPlan, SavedReadResult,
+    UnconnectedPacketLimit, plan_saved_read_packets_with_sizes,
 };
 use assembly_scanner::settings_file::Preferences;
 
@@ -217,6 +217,7 @@ pub(super) fn show(
                 ui.colored_label(AMBER, message);
             }
         }
+        show_packet_exchanges(ui, &report.packet_exchanges);
         let save = ui
             .add_enabled(can_save, egui::Button::new("Save JSON"))
             .on_hover_text("Save the batch to the output directory in Logging.")
@@ -236,6 +237,55 @@ pub(super) fn show(
     })
     .body_returned
     .unwrap_or(false)
+}
+
+fn show_packet_exchanges(ui: &mut Ui, exchanges: &[ReadPacketExchange]) {
+    if exchanges.is_empty() {
+        return;
+    }
+    ui.collapsing("Packet sizes", |ui| {
+        egui::Grid::new("saved-read-packet-exchanges")
+            .striped(true)
+            .show(ui, |ui| {
+                for label in [
+                    "Saved reads",
+                    "Request bytes",
+                    "Estimated reply bytes",
+                    "Observed reply bytes",
+                    "Outcome",
+                ] {
+                    ui.strong(label);
+                }
+                ui.end_row();
+                for exchange in exchanges {
+                    let plan = &exchange.estimate;
+                    ui.label(format!(
+                        "{}–{}",
+                        plan.first_read,
+                        plan.first_read + plan.read_count - 1
+                    ));
+                    ui.label(plan.request_bytes.to_string());
+                    ui.label(plan.estimated_reply_bytes.to_string());
+                    ui.label(
+                        exchange
+                            .reply_bytes
+                            .map_or_else(|| "Unavailable".into(), |bytes| bytes.to_string()),
+                    );
+                    if exchange.decoded {
+                        ui.label("Decoded");
+                    } else {
+                        ui.colored_label(AMBER, "Failed");
+                    }
+                    ui.end_row();
+                }
+            });
+        if exchanges
+            .iter()
+            .any(|exchange| exchange.estimate.replies_without_size != 0)
+        {
+            ui.small("For reads without a size hint, the estimate includes reply framing only.");
+        }
+    });
 }
 
 pub(super) fn show_result(ui: &mut Ui, result: &SavedReadResult) {

@@ -1654,6 +1654,7 @@ def check_split_packets(exe, root, source):
         profile = root / f"{label}.toml"
         names = [f"Field {index}" for index in range(sum(group_sizes))]
         uses_embedded_rejection = label == "split-class3-mixed"
+        missing_reply = mode.endswith("-second-eof")
         preferences = f"\n[app]\ncip_unconnected_packet_limit = {packet_limit}\n" if packet_limit else ""
         profile.write_text(source + preferences + "".join(
             f'\n[[app.cip_reads]]\nname = "{name}"\n{shared_route}{expected_bytes}'
@@ -1692,7 +1693,7 @@ def check_split_packets(exe, root, source):
             statuses[1] = "cip_rejected"
             assert rows[1]["extended_status"] == [0x0302]
         assert [item["status"] for item in rows] == statuses
-        assert peer["registrations"] == 1 and peer["unregistered"]
+        assert peer["registrations"] == 1 and peer.get("unregistered", False) == (not missing_reply)
         assert peer["forward_close"] == connected
         if connected:
             assert document["forward_close"] == {"outcome": "confirmed"}
@@ -1700,16 +1701,28 @@ def check_split_packets(exe, root, source):
         if rejected:
             assert document["failed_packet"] == {
                 "first_read": group_sizes[0] + 1, "read_count": group_sizes[1],
-                "reply_from": "router" if route_path and not connected else "target",
+                "reply_from": "exchange" if missing_reply else "router" if route_path and not connected else "target",
             }
-            assert document["packet_error"] == (
-                {"general_status": 1, "extended_status": [0x0311]} if route_path and not connected
-                else {"general_status": 0x1A, "extended_status": [0x0126]}
-            )
+            if missing_reply:
+                assert document["packet_error"]["error"]
+            else:
+                assert document["packet_error"] == (
+                    {"general_status": 1, "extended_status": [0x0311]} if route_path and not connected
+                    else {"general_status": 0x1A, "extended_status": [0x0126]}
+                )
         else:
             assert "failed_packet" not in document and "packet_error" not in document
         packets = peer["connected_requests" if connected else "explicit_requests"]
         assert len(packets) == (2 if rejected else len(group_sizes))
+        observed_replies = ([size - 2 for size in peer["connected_reply_sizes"]] if connected
+                            else peer["explicit_reply_sizes"])
+        if missing_reply:
+            observed_replies.append(None)
+        assert len(observed_replies) == len(packets)
+        assert document["packet_exchanges"] == [
+            {**estimate, "reply_bytes": reply_bytes, "decoded": not rejected or index == 0}
+            for index, (estimate, reply_bytes) in enumerate(zip(plan["packets"], observed_replies))
+        ]
         for hex_packet, estimate in zip(packets, plan["packets"]):
             packet = bytes.fromhex(hex_packet)
             count = estimate["read_count"]
@@ -1727,6 +1740,7 @@ def check_split_packets(exe, root, source):
     run_case("split-class3-mixed", route, "class3-routed-packet", 7, 23, [17, 17, 16], connected=True)
     run_case("split-direct-failure", None, "multiple-service-second-reject", 7, 23, [17, 17, 16], rejected=True)
     run_case("split-router-failure", route, "multiple-service-second-reject", 7, 23, [17, 17, 16], rejected=True)
+    run_case("split-forced-eof", None, "multiple-service-second-eof", 7, 23, [17, 17, 16], rejected=True)
     run_case("split-class3-failure", route, "class3-routed-packet-second-reject", 7, 23,
              [17, 17, 16], rejected=True, connected=True)
 
@@ -1776,7 +1790,7 @@ def check_split_packets(exe, root, source):
     sequential_plan = subprocess.run([exe, "read-saved-all", oversized, "--plan"],
                                      capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
     assert sequential_plan.returncode == 1 and "--plan requires --multiple-service-packet" in sequential_plan.stderr
-    print("Offline packet plans matched direct, routed and Class 3 wire sizes and failed preflight consistently.")
+    print("Offline plans and packet reports matched direct, routed and Class 3 CIP request and reply sizes.")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

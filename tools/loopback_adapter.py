@@ -1239,14 +1239,17 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                     report.setdefault("explicit_requests", []).append(cip.hex())
                 if mode.startswith("multiple-service"):
                     assert set(items) == {0, 0xB2} and not items[0]
-                    second_rejected = mode.endswith("second-reject") and len(report["explicit_requests"]) == 2
-                    if second_rejected:
+                    second_packet = len(report["explicit_requests"]) == 2
+                    if mode.endswith("second-eof") and second_packet:
+                        break
+                    if mode.endswith("second-reject") and second_packet:
                         result = (bytes.fromhex("D2 00 01 01 11 03") if service == 0x52
                                   else bytes.fromhex("8A 00 1A 01 26 01"))
                     elif service == 0x52:
                         result = routed_packet_reply(cip, attrs, report)
                     else:
                         result = multiple_service_reply(cip, attrs)
+                    report.setdefault("explicit_reply_sizes", []).append(len(result))
                     response = rr_reply(result)
                     tcp.sendall(struct.pack("<HHII8sI", cmd, len(response), SESSION, 0, ctx, 0) + response)
                     continue
@@ -1525,7 +1528,7 @@ def main():
         "slow-input", "pause-different-api",
         "identity-then-owner", "routed-owner", "routed-large-owner",
         "routed-owner-replacement", "routed-owner-unexpected-peer",
-        "explicit", "saved-reads", "multiple-service", "multiple-service-second-reject",
+        "explicit", "saved-reads", "multiple-service", "multiple-service-second-reject", "multiple-service-second-eof",
         "large-keyed", "routed", "variable-input", "large-variable-input",
         "attribute-list", "attribute-list-mixed", "attribute-list-malformed", "attribute-list-unsupported",
         "class-info", "class-info-malformed", "class-info-empty", "port-info", "port-info-optional", "port-info-malformed",

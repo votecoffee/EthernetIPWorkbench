@@ -1,4 +1,6 @@
-use super::multiple::{FailedReadPacket, PacketReads, SavedReadSizes, decode_packet};
+use super::multiple::{
+    FailedReadPacket, PacketReads, ReadPacketExchange, SavedReadSizes, decode_packet,
+};
 use super::{
     Command, EipError, Envelope, Item, MAX_CIP_PATH_BYTES, Result, Route, RoutedReadError,
     SavedRead, SavedReadBatch, SavedReadMode, Session, batch::run_ordered, cpf, is_unicast,
@@ -83,6 +85,7 @@ pub struct ConnectedPacketBatch {
     pub connection: ConnectedReadBatch,
     pub packet_error: Option<EipError>,
     pub failed_packet: Option<FailedReadPacket>,
+    pub packet_exchanges: Vec<ReadPacketExchange>,
 }
 
 /// Run direct saved reads or reads with one shared route over one Class 3 TCP connection.
@@ -150,14 +153,16 @@ pub(super) fn run_connected_packet_sized(
     };
     let plan = PacketReads::plan(&reads, SavedReadMode::ConnectedPacket, sizes)?;
     let route = plan.plan.route.as_ref();
-    let ((results, failure), forward_close) =
-        with_connection(adapter, local, route, size, |connection| {
-            plan.execute(reads, |packet, requests| {
-                connection.exchange(packet, |data| decode_packet(data, requests))
+    let (execution, forward_close) = with_connection(adapter, local, route, size, |connection| {
+        plan.execute(reads, |packet, requests, reply_bytes| {
+            connection.exchange(packet, |data| {
+                *reply_bytes = Some(data.len());
+                decode_packet(data, requests)
             })
         })
-        .map_err(|error| error.to_string())?;
-    let (packet_error, failed_packet) = match failure {
+    })
+    .map_err(|error| error.to_string())?;
+    let (packet_error, failed_packet) = match execution.failure {
         Some((range, error)) => {
             let reply_from = if matches!(error, EipError::Cip { .. }) {
                 "target"
@@ -173,7 +178,7 @@ pub(super) fn run_connected_packet_sized(
             batch: SavedReadBatch {
                 adapter_or_bridge: adapter,
                 local_ip: local,
-                results,
+                results: execution.results,
             },
             route: plan.plan.route,
             size,
@@ -181,6 +186,7 @@ pub(super) fn run_connected_packet_sized(
         },
         packet_error,
         failed_packet,
+        packet_exchanges: execution.exchanges,
     })
 }
 

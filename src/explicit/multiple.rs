@@ -88,7 +88,7 @@ pub struct SavedReadPacketPlan {
 }
 
 /// One proposed packet. Read numbers are one-based and follow the saved order.
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct ReadPacketEstimate {
     pub first_read: usize,
     pub read_count: usize,
@@ -97,6 +97,23 @@ pub struct ReadPacketEstimate {
     /// CIP reply estimate using any declared payload lengths.
     pub estimated_reply_bytes: usize,
     pub replies_without_size: usize,
+}
+
+/// Measurements for one attempted Multiple Service Packet exchange.
+#[derive(Debug, serde::Serialize)]
+pub struct ReadPacketExchange {
+    #[serde(flatten)]
+    pub estimate: ReadPacketEstimate,
+    /// Length of the available CIP reply, including its service header.
+    pub reply_bytes: Option<usize>,
+    /// True if the embedded results were decoded, including embedded rejections.
+    pub decoded: bool,
+}
+
+pub(super) struct PacketExecution<E> {
+    pub results: Vec<SavedReadResult>,
+    pub failure: Option<(std::ops::Range<usize>, E)>,
+    pub exchanges: Vec<ReadPacketExchange>,
 }
 
 impl ReadPacketEstimate {
@@ -223,25 +240,43 @@ impl PacketReads {
     pub(super) fn execute<E>(
         &self,
         reads: Vec<SavedRead>,
-        mut exchange: impl FnMut(&[u8], &[Vec<u8>]) -> std::result::Result<Vec<SavedReadOutcome>, E>,
-    ) -> (Vec<SavedReadResult>, Option<(std::ops::Range<usize>, E)>) {
-        let mut results = Vec::with_capacity(reads.len());
+        mut exchange: impl FnMut(
+            &[u8],
+            &[Vec<u8>],
+            &mut Option<usize>,
+        ) -> std::result::Result<Vec<SavedReadOutcome>, E>,
+    ) -> PacketExecution<E> {
+        let mut execution = PacketExecution {
+            results: Vec::with_capacity(reads.len()),
+            failure: None,
+            exchanges: Vec::with_capacity(self.plan.packets.len()),
+        };
         let mut reads = reads.into_iter();
         for packet in &self.plan.packets {
             let range = packet.range();
             let requests = &self.requests[range.clone()];
-            match exchange(&request_packet(requests), requests) {
-                Ok(outcomes) => results.extend(
+            let mut reply_bytes = None;
+            let outcome = exchange(&request_packet(requests), requests, &mut reply_bytes);
+            execution.exchanges.push(ReadPacketExchange {
+                estimate: packet.clone(),
+                reply_bytes,
+                decoded: outcome.is_ok(),
+            });
+            match outcome {
+                Ok(outcomes) => execution.results.extend(
                     reads
                         .by_ref()
                         .take(packet.read_count)
                         .zip(outcomes)
                         .map(|(request, outcome)| SavedReadResult { request, outcome }),
                 ),
-                Err(error) => return (results, Some((range, error))),
+                Err(error) => {
+                    execution.failure = Some((range, error));
+                    break;
+                }
             }
         }
-        (results, None)
+        execution
     }
 }
 
@@ -259,6 +294,7 @@ pub(super) struct UnconnectedPacketBatch {
     pub batch: SavedReadBatch,
     pub failure: Option<(std::ops::Range<usize>, RoutedReadError)>,
     pub route: Option<Route>,
+    pub packet_exchanges: Vec<ReadPacketExchange>,
 }
 
 /// Run direct saved reads or reads with a shared route in unconnected Multiple Service Packets.
@@ -270,7 +306,11 @@ pub fn run_saved_reads_packet(
 ) -> std::result::Result<SavedReadBatch, String> {
     let packet = run_unconnected_packets(adapter, local, reads, SavedReadSizes::default())?;
     match packet.failure {
-        Some((_, error)) => Err(packet_error_message(packet.route.as_ref(), &error)),
+        Some((_, error)) => Err(packet_error_message(
+            packet.route.as_ref(),
+            &error,
+            &packet.packet_exchanges,
+        )),
         None => Ok(packet.batch),
     }
 }
@@ -284,22 +324,27 @@ pub(super) fn run_unconnected_packets(
     let plan = PacketReads::plan(&reads, SavedReadMode::Packet, sizes)?;
     let route = plan.plan.route.as_ref();
     let mut reader = Reader::connect(adapter, local).map_err(|error| error.to_string())?;
-    let (results, failure) = plan.execute(reads, |packet, requests| {
-        reader.read_packet(packet, requests, route)
+    let execution = plan.execute(reads, |packet, requests, reply_bytes| {
+        reader.read_packet(packet, requests, route, reply_bytes)
     });
     Ok(UnconnectedPacketBatch {
         batch: SavedReadBatch {
             adapter_or_bridge: adapter,
             local_ip: local,
-            results,
+            results: execution.results,
         },
-        failure,
+        failure: execution.failure,
         route: plan.plan.route,
+        packet_exchanges: execution.exchanges,
     })
 }
 
-pub(super) fn packet_error_message(route: Option<&Route>, error: &RoutedReadError) -> String {
-    match (route, error) {
+pub(super) fn packet_error_message(
+    route: Option<&Route>,
+    error: &RoutedReadError,
+    exchanges: &[ReadPacketExchange],
+) -> String {
+    let message = match (route, error) {
         (Some(route), error) => format!("Multiple Service Packet via {route}: {error}"),
         (
             None,
@@ -307,7 +352,18 @@ pub(super) fn packet_error_message(route: Option<&Route>, error: &RoutedReadErro
             | RoutedReadError::Target(error)
             | RoutedReadError::Router(error),
         ) => format!("Multiple Service Packet: {error}"),
-    }
+    };
+    let Some(exchange) = exchanges.last() else {
+        return message;
+    };
+    let reply = exchange.reply_bytes.map_or_else(
+        || "reply size unavailable".into(),
+        |bytes| format!("{bytes} reply CIP bytes"),
+    );
+    format!(
+        "{message} ({} request CIP bytes, {reply})",
+        exchange.estimate.request_bytes
+    )
 }
 
 impl Reader {
@@ -316,21 +372,25 @@ impl Reader {
         packet: &[u8],
         requests: &[Vec<u8>],
         route: Option<&Route>,
+        reply_bytes: &mut Option<usize>,
     ) -> std::result::Result<Vec<SavedReadOutcome>, RoutedReadError> {
         let session = self
             .0
             .as_mut()
             .ok_or(RoutedReadError::Exchange(EipError::Closed))?;
-        if let Some(route) = route {
-            return session.routed(packet, route, |data| decode_packet(data, requests));
+        let request = route.map_or_else(|| packet.to_vec(), |route| route.wrap(packet));
+        let reply = session
+            .unconnected(request, None)
+            .map_err(RoutedReadError::Exchange)?;
+        let data = cip_data(&reply).map_err(RoutedReadError::Exchange)?;
+        *reply_bytes = Some(data.len());
+        if route.is_some() {
+            return super::route::decode_routed_reply(data, |data| decode_packet(data, requests));
         }
-        session
-            .unconnected(packet.to_vec(), None)
-            .and_then(|reply| decode_packet(cip_data(&reply)?, requests))
-            .map_err(|error| match error {
-                error @ EipError::Cip { .. } => RoutedReadError::Target(error),
-                error => RoutedReadError::Exchange(error),
-            })
+        decode_packet(data, requests).map_err(|error| match error {
+            error @ EipError::Cip { .. } => RoutedReadError::Target(error),
+            error => RoutedReadError::Exchange(error),
+        })
     }
 }
 

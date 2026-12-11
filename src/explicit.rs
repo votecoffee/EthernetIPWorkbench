@@ -87,7 +87,7 @@ pub use lldp_neighbor::{
 };
 pub use manager_info::{CONNECTION_MANAGER_CLASS, ManagerInfo, read_manager_info};
 pub use multiple::{
-    FailedReadPacket, ReadPacketEstimate, SavedReadPacketPlan, SavedReadSizes,
+    FailedReadPacket, ReadPacketEstimate, ReadPacketExchange, SavedReadPacketPlan, SavedReadSizes,
     UnconnectedPacketLimit, plan_saved_read_packets, plan_saved_read_packets_with_sizes,
     run_saved_reads_packet,
 };

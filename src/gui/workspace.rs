@@ -2331,7 +2331,17 @@ mod tests {
         assert!(device.explorer.busy());
         wait_for_explore(&mut device);
         click(&mut device, &ctx, size, "Saved read results");
+        click(&mut device, &ctx, size, "Packet sizes");
+        let labels = draw(&mut device, &ctx, size);
+        for expected in ["Observed reply bytes", "37", "16"] {
+            assert!(
+                labels.iter().any(|(text, _)| text == expected),
+                "{expected}"
+            );
+        }
         let report = save_explore_report(&mut device, &ctx, size);
+        assert_eq!(report["packet_exchanges"][0]["reply_bytes"], 37);
+        assert_eq!(report["packet_exchanges"][1]["reply_bytes"], 16);
         let replies = report["results"].as_array().unwrap();
         assert_eq!(replies.len(), 3);
         assert!(replies.iter().all(|reply| reply["route"] == "1/3"

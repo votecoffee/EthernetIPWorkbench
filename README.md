@@ -177,7 +177,7 @@ Use **Explore → Saved reads → Read all saved** or CLI `read-saved-all` to ru
 
 In either Multiple Service Packet mode, expand **Packet plan** to review the packet layout before connecting. Add `--plan` to the CLI packet command for the same offline preview as JSON. [Preview packet sizes](docs/OPERATIONS.md#preview-packet-sizes)
 
-Choose **Save JSON** in **Saved read results** to keep the batch in the output directory configured in Logging.
+After a packet read, open **Saved read results → Packet sizes** to compare estimated reply lengths with the observed CIP sizes. Choose **Save JSON** to keep the batch in the output directory configured in Logging. [Packet measurements](docs/OPERATIONS.md#compare-estimated-and-observed-packet-sizes)
 
 For targets that support unconnected Multiple Service Packet, add `--multiple-service-packet` to CLI `read-saved-all` to group reads into CIP requests sized for direct or shared-route batches. The JSON retains each decoded reply and CIP error. [Packet mode](docs/OPERATIONS.md#combine-reads-in-unconnected-packets)
 

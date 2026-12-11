@@ -601,6 +601,14 @@ For the same preview without opening a connection, run:
 
 The CLI prints JSON from the same planner used for live reads. Exit code 0 means the profile could be packed before I/O. Device service support and actual reply lengths still need a live result. An unhinted reply contributes framing bytes only.
 
+#### Compare estimated and observed packet sizes
+
+After running either Multiple Service Packet mode, open **Saved read results → Packet sizes**. Compare each packet's encoded request length, estimated reply length, and observed reply length. The saved JSON and CLI result contain the same measurements in `packet_exchanges`, in attempt order.
+
+The request includes the Unconnected Send wrapper and route where used. Sizes count CIP bytes. EtherNet/IP encapsulation, CPF, and the two-byte Class 3 sequence are outside that count. A router error reply can have a measurable CIP size. When an exchange cannot provide CIP data, `reply_bytes` is `null`. A first-packet unconnected failure still appears as an error and includes the request size and any available reply size.
+
+`decoded = true` means the embedded result table was decoded. Review individual read statuses for embedded rejections. A whole-packet failure retains earlier measurements and results. Later unsent packets have no measurements. The report keeps Forward_Close separate for Class 3.
+
 #### Supply expected reply lengths
 
 Before saving a read in Explore, enable **Expected reply size for batching** and enter the maximum expected length of the full reply payload. For a TOML profile, add `reply_bytes` under the relevant `[[app.cip_reads]]` entry. For example, the Identity Object serial number uses `reply_bytes = 4`. Include all payload bytes, even when **Decode reply field** selects only a subset. The planner adds the packet and embedded reply headers and offset entries. Omit the hint for an unknown length. The planner then counts only that reply’s header and offset, so actual replies can still exceed the device or connection limit. The hint affects grouping and has no effect on decoding or the returned raw bytes.

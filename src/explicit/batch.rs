@@ -1,9 +1,9 @@
 use super::{
     Class3Size, EipError, ReadPath, Reader, Route, RoutedReadError, SavedRead,
-    connected::{run_connected_packet_sized, run_connected_sized},
+    connected::{ConnectedReadBatch, run_connected_packet_sized, run_connected_sized},
     multiple::{
-        FailedReadPacket, SavedReadSizes, UnconnectedPacketLimit, packet_error_message,
-        run_unconnected_packets,
+        FailedReadPacket, ReadPacketExchange, SavedReadSizes, UnconnectedPacketLimit,
+        packet_error_message, run_unconnected_packets,
     },
     validate_saved_reads,
 };
@@ -145,9 +145,33 @@ pub struct SavedReadReport {
     pub forward_close: Option<CloseOutcome>,
     pub packet_error: Option<EipError>,
     pub failed_packet: Option<FailedReadPacket>,
+    pub packet_exchanges: Vec<ReadPacketExchange>,
 }
 
 impl SavedReadReport {
+    fn new(mode: SavedReadMode, batch: SavedReadBatch) -> Self {
+        Self {
+            mode,
+            batch,
+            connection_route: None,
+            class3_size: None,
+            unconnected_packet_limit: None,
+            forward_close: None,
+            packet_error: None,
+            failed_packet: None,
+            packet_exchanges: Vec::new(),
+        }
+    }
+
+    fn connected(mode: SavedReadMode, connected: ConnectedReadBatch) -> Self {
+        Self {
+            connection_route: connected.route,
+            class3_size: Some(connected.size),
+            forward_close: Some(connected.forward_close),
+            ..Self::new(mode, connected.batch)
+        }
+    }
+
     /// True when every request got a reply and any Class 3 close was confirmed.
     pub fn is_complete(&self) -> bool {
         self.packet_error.is_none()
@@ -201,67 +225,53 @@ pub fn run_saved_reads_with_sizes(
     mode: SavedReadMode,
     sizes: SavedReadSizes,
 ) -> Result<SavedReadReport, String> {
-    let (batch, connection_route, class3_size, forward_close, packet_error, failed_packet) =
-        match mode {
-            SavedReadMode::Sequential => (
-                run_saved_reads(adapter, local, reads)?,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ),
-            SavedReadMode::Packet => {
-                let packet = run_unconnected_packets(adapter, local, reads, sizes)?;
-                let (packet_error, failed_packet) = match packet.failure {
-                    Some((_, error)) if packet.batch.results.is_empty() => {
-                        return Err(packet_error_message(packet.route.as_ref(), &error));
-                    }
-                    Some((range, error)) => {
-                        let (error, reply_from) = match error {
-                            RoutedReadError::Target(error) => (error, "target"),
-                            RoutedReadError::Router(error) => (error, "router"),
-                            RoutedReadError::Exchange(error) => (error, "exchange"),
-                        };
-                        (Some(error), Some(FailedReadPacket::new(range, reply_from)))
-                    }
-                    None => (None, None),
-                };
-                (packet.batch, None, None, None, packet_error, failed_packet)
+    let report = match mode {
+        SavedReadMode::Sequential => {
+            SavedReadReport::new(mode, run_saved_reads(adapter, local, reads)?)
+        }
+        SavedReadMode::Packet => {
+            let packet = run_unconnected_packets(adapter, local, reads, sizes)?;
+            let (packet_error, failed_packet) = match packet.failure {
+                Some((_, error)) if packet.batch.results.is_empty() => {
+                    return Err(packet_error_message(
+                        packet.route.as_ref(),
+                        &error,
+                        &packet.packet_exchanges,
+                    ));
+                }
+                Some((range, error)) => {
+                    let (error, reply_from) = match error {
+                        RoutedReadError::Target(error) => (error, "target"),
+                        RoutedReadError::Router(error) => (error, "router"),
+                        RoutedReadError::Exchange(error) => (error, "exchange"),
+                    };
+                    (Some(error), Some(FailedReadPacket::new(range, reply_from)))
+                }
+                None => (None, None),
+            };
+            SavedReadReport {
+                unconnected_packet_limit: Some(sizes.unconnected),
+                packet_error,
+                failed_packet,
+                packet_exchanges: packet.packet_exchanges,
+                ..SavedReadReport::new(mode, packet.batch)
             }
-            SavedReadMode::Connected => {
-                let connected = run_connected_sized(adapter, local, reads, sizes.class3)?;
-                (
-                    connected.batch,
-                    connected.route,
-                    Some(connected.size),
-                    Some(connected.forward_close),
-                    None,
-                    None,
-                )
+        }
+        SavedReadMode::Connected => SavedReadReport::connected(
+            mode,
+            run_connected_sized(adapter, local, reads, sizes.class3)?,
+        ),
+        SavedReadMode::ConnectedPacket => {
+            let packet = run_connected_packet_sized(adapter, local, reads, sizes.class3)?;
+            SavedReadReport {
+                packet_error: packet.packet_error,
+                failed_packet: packet.failed_packet,
+                packet_exchanges: packet.packet_exchanges,
+                ..SavedReadReport::connected(mode, packet.connection)
             }
-            SavedReadMode::ConnectedPacket => {
-                let packet = run_connected_packet_sized(adapter, local, reads, sizes.class3)?;
-                (
-                    packet.connection.batch,
-                    packet.connection.route,
-                    Some(packet.connection.size),
-                    Some(packet.connection.forward_close),
-                    packet.packet_error,
-                    packet.failed_packet,
-                )
-            }
-        };
-    Ok(SavedReadReport {
-        mode,
-        batch,
-        connection_route,
-        class3_size,
-        unconnected_packet_limit: (mode == SavedReadMode::Packet).then_some(sizes.unconnected),
-        forward_close,
-        packet_error,
-        failed_packet,
-    })
+        }
+    };
+    Ok(report)
 }
 
 /// Run the saved requests in order on one registered explicit session.
