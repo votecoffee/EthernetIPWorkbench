@@ -665,6 +665,12 @@ The independent OpENer 2.3 software target accepted the 4,002-byte Large Forward
 
 The Windows localhost fixture verified request/reply sizes of 80/256 with standard Forward_Open, 96/800 with a three-hop Large Forward_Open, and 800/96 with a direct Large Forward_Open. The offline planner split batches on both request and reply budgets. The routed fixture returned a reply larger than the request capacity and the scanner accepted it. A separate sequential test exceeded the 32-byte reply capacity, kept the first result, skipped the next request and confirmed Forward_Close. Headless Explore displayed and exported both sizes, and a named profile restored the reply override. Physical interoperability for directional sizes remains to be verified.
 
+## Forward_Open size rejection diagnostics
+
+On Windows localhost, a Class 1 input-only profile requested 10 T→O wire bytes for a four-byte input, a four-byte Run/Idle header, and the two-byte sequence. The fixture returned `0x0128` with a six-byte maximum. The CLI and headless GUI kept the original CIP words and the requested and reported sizes. Their capture reports included the structured rejection. The legacy `0x0109` case reported both requested sizes and left the direction and maximum absent.
+
+The routed Class 3 fixture rejected an 800-byte Large Forward_Open reply capacity with a reported 504-byte maximum. A direct standard open rejected the 80-byte request capacity without supplying a maximum. The CLI identified the respective directions and retained the route and raw CIP words where applicable. Each rejected open unregistered without entering cyclic I/O or sending connected reads. These results come from loopback fixtures. Verify the limits on the intended physical path.
+
 ## CIP class inspection
 
 The Windows localhost fixture verified seven ordered Get_Attribute_Single requests at instance zero on one registered TCP session. Direct and routed runs decoded UINT fields and optional ID lists. The routed result kept target status `0x14` with extended word `0x0302`, and a separate router rejection retained `0x0311`. A short list kept its raw bytes and reported a decode error. A headless Explore check showed the routed class results, expanded the raw reply, and preserved the saved requests.

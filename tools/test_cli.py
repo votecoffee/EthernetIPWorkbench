@@ -347,6 +347,29 @@ selection = { offset = 16, kind = "Utf8", string_length = 4 }
     print("Offline input preview verified mapped and legacy values, CSV selection, and payload validation")
 
 
+def check_open_size_rejection(exe, root, source):
+    profile = root / "size-reject-to.toml"
+    profile.write_text(source.replace("input_run_idle = false", "input_run_idle = true"),
+                       encoding="utf-8")
+    result, peer = with_adapter(
+        root, "size-reject-to", [exe, "capture", profile, root / "size-reject-to", "1", "0:12:1"],
+        "size-reject-to",
+    )
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    report = tomllib.loads(result.stdout)
+    assert report["forward_open_size_rejection"] == {
+        "service": 0x54, "extended_code": 0x0128, "direction": "target_to_originator",
+        "requested_ot_bytes": 2, "requested_to_bytes": 10, "reported_max_bytes": 6,
+    }
+    assert "T->O size rejected (10 wire bytes requested)" in report["cip_error"]
+    assert "maximum of 6 wire bytes" in report["cip_error"] and "0x0128, 0x0006" in report["cip_error"]
+    assert report["accepted"] == report["sent"] == 0 and "forward_close" not in report
+    assert "network_error" not in report and "actual_to_us" not in report
+    assert peer["rejected_open"] == {"service": 0x54, "ot_bytes": 2, "to_bytes": 10}
+    assert peer["unregistered"] and not peer["forward_close"] and "cyclic_io" not in peer
+    print("Class 1 size rejection preserved the CIP words, wire sizes, and absent connection.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
@@ -508,6 +531,11 @@ def main():
     assert set(report["startup_timing"]) == {"forward_open_exchange_us"}
     assert "cyclic_io" not in report
     assert "open_request_triad" in adapter and "forward_open_triad" not in report
+    assert report["forward_open_size_rejection"] == {
+        "service": 0x54, "extended_code": 0x0109, "requested_ot_bytes": 2, "requested_to_bytes": 6,
+    }
+    assert "direction unavailable" in report["cip_error"]
+    check_open_size_rejection(exe, root, legacy.read_text(encoding="utf-8"))
 
     delayed, adapter = with_adapter(
         root, "delayed-start", [*capture, root / "delayed-start", "1", "0:12:1"], "delayed-start"

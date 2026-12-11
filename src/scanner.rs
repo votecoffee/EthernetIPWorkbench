@@ -410,13 +410,17 @@ impl Connection {
                             } else {
                                 ""
                             };
-                            status.cip_error = Some(format!(
+                            let mut message = format!(
                                 "CIP general 0x{code:02X}, extended [{}]{context}",
                                 ext.iter()
                                     .map(|x| format!("0x{x:04X}"))
                                     .collect::<Vec<_>>()
                                     .join(", ")
-                            ))
+                            );
+                            if let Some(size) = status.forward_open_size_rejection {
+                                message.push_str(&format!(" · {size}"));
+                            }
+                            status.cip_error = Some(message);
                         }
                         other => status.network_error = Some(other.to_string()),
                     }
@@ -681,8 +685,14 @@ fn run(
     let open_started = Instant::now();
     let open_result = session.cip(service, 6, &request, requested_input);
     let open_completed = Instant::now();
-    shared.status.lock().unwrap().forward_open_exchange_us =
-        Some((open_completed - open_started).as_micros() as u64);
+    {
+        let mut status = shared.status.lock().unwrap();
+        status.forward_open_exchange_us = Some((open_completed - open_started).as_micros() as u64);
+        status.forward_open_size_rejection = open_result
+            .as_ref()
+            .err()
+            .and_then(|error| ForwardOpenSizeRejection::from_cip(service, &open, error));
+    }
     let (body, envelope) = open_result?;
     let close = ForwardCloseRequest {
         priority_tick: open.priority_tick,

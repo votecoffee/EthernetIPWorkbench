@@ -70,6 +70,7 @@ fn connection_json(feed: &Feed, tracked: &TrackedConnection) -> Value {
         "cyclic_io": status.cyclic_io,
         "identity_error": status.identity_error,
         "cip_error": status.cip_error,
+        "forward_open_size_rejection": status.forward_open_size_rejection,
         "network_error": status.network_error,
     })
 }

@@ -3,8 +3,8 @@ use crate::{
     capture::FieldSummary,
     model::{CaptureMode, ConnectionTimeout},
     scanner::{
-        CloseOutcome, CyclicIo, Identity, ReceiveTimeout, Schedule, SendTiming, Spacing,
-        StartupTiming,
+        CloseOutcome, CyclicIo, ForwardOpenSizeRejection, Identity, ReceiveTimeout, Schedule,
+        SendTiming, Spacing, StartupTiming,
     },
     settings_file,
 };
@@ -35,6 +35,8 @@ struct ConnectionReport {
     identity: Option<Identity>,
     identity_error: Option<String>,
     cip_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forward_open_size_rejection: Option<ForwardOpenSizeRejection>,
     network_error: Option<String>,
     adapter_ip: Ipv4Addr,
     local_ip: Ipv4Addr,
@@ -132,6 +134,7 @@ impl Device {
             identity: status.identity.clone(),
             identity_error: status.identity_error.clone(),
             cip_error: status.cip_error.clone(),
+            forward_open_size_rejection: status.forward_open_size_rejection,
             network_error: status.network_error.clone(),
             adapter_ip: active.device_ip,
             local_ip: active.local_ip,

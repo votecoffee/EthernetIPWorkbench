@@ -6,9 +6,10 @@ use assembly_scanner::{
     model::{ConnectionTimeout, Settings, parse_hex},
     preflight,
     scanner::{
-        CloseOutcome, CyclicIo, Diagnostics, ExpectedIdentity as ScannerIdentity, Identity,
-        IdentityKey, IdentityPin, InputRunOptions, ReceiveTimeout, Schedule, SendTiming, Spacing,
-        StartupTiming, Status, read_identity, run_input,
+        CloseOutcome, CyclicIo, Diagnostics, ExpectedIdentity as ScannerIdentity,
+        ForwardOpenSizeRejection, Identity, IdentityKey, IdentityPin, InputRunOptions,
+        ReceiveTimeout, Schedule, SendTiming, Spacing, StartupTiming, Status, read_identity,
+        run_input,
     },
     settings_file::{self, Preferences},
 };
@@ -903,6 +904,8 @@ struct Report {
     field_summaries: Vec<FieldSummary>,
     identity_error: Option<String>,
     cip_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forward_open_size_rejection: Option<ForwardOpenSizeRejection>,
     network_error: Option<String>,
     disk_error: Option<String>,
     identity: Option<Identity>,
@@ -953,6 +956,8 @@ struct AttemptReport {
     forward_close: Option<CloseOutcome>,
     identity_error: Option<String>,
     cip_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forward_open_size_rejection: Option<ForwardOpenSizeRejection>,
     network_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     forward_open_triad: Option<ConnectionTriad>,
@@ -980,6 +985,7 @@ impl AttemptReport {
             forward_close: status.forward_close.clone(),
             identity_error: status.identity_error.clone(),
             cip_error: status.cip_error.clone(),
+            forward_open_size_rejection: status.forward_open_size_rejection,
             network_error: status.network_error.clone(),
             forward_open_triad: status.forward_open_triad,
             cyclic_io: status.cyclic_io,
@@ -1116,6 +1122,7 @@ fn capture(
         field_summaries: sink.field_summaries(),
         identity_error: status.identity_error.clone(),
         cip_error: status.cip_error.clone(),
+        forward_open_size_rejection: status.forward_open_size_rejection,
         network_error: status.network_error.clone(),
         disk_error: sink.error.lock().unwrap().clone(),
         identity: status.identity.clone(),

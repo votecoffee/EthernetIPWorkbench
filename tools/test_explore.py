@@ -1931,6 +1931,36 @@ def check_directional_class3_sizes(exe, root, source):
     assert len(peer["connected_requests"]) == 2 and peer["connected_reply_sizes"][1] > 32
     print("Directional Class 3 sizes verified on standard, Large, routed, and oversized-reply fixtures.")
 
+def check_class3_open_size_rejections(exe, root, source):
+    for mode, route, request, reply, code, detail, maximum in (
+        ("class3-routed-large-size-reply-open-reject", "1/3", 96, 800, 0x0128,
+         "T->O size rejected (800 wire bytes requested)", "maximum of 504 wire bytes"),
+        ("class3-size-request-open-reject", None, 80, 256, 0x0127,
+         "O->T size rejected (80 wire bytes requested)", None),
+    ):
+        profile = root / f"{mode}.toml"
+        route_field = f'route = "{route}"\n' if route else ""
+        profile.write_text(
+            source + f"\n[app]\ncip_class3_size = {request}\ncip_class3_reply_size = {reply}\n"
+            '\n[[app.cip_reads]]\nname = "Serial"\n'
+            + route_field + 'path = { class = 1, instance = 1, attribute = 6 }\n',
+            encoding="utf-8",
+        )
+        result, peer = with_adapter(root, mode, [exe, "read-saved-all", profile, "--connected"], mode)
+        assert result.returncode == 1 and not result.stdout
+        assert f"0x{code:04X}" in result.stderr and detail in result.stderr, result.stderr
+        if maximum is None:
+            assert "maximum of" not in result.stderr
+        else:
+            assert maximum in result.stderr and "0x01F8" in result.stderr
+            assert f"Large Forward_Open via {route}" in result.stderr
+        assert peer["open_service"] == (0x5B if max(request, reply) > 511 else 0x54)
+        assert (peer["class3_size"], peer["class3_reply_size"]) == (request, reply)
+        assert peer["registrations"] == 1 and peer["unregistered"]
+        assert "connected_requests" not in peer and not peer["forward_close"]
+    print("Class 3 open rejections reported the correct direction and optional peer limit.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
@@ -2399,6 +2429,7 @@ def main():
     check_split_packets(exe, root, source)
     check_size_rejection_splits(exe, root, source)
     check_directional_class3_sizes(exe, root, source)
+    check_class3_open_size_rejections(exe, root, source)
 
     for label, route in (("direct", None), ("routed", multi_hop)):
         large = root / f"class3-large-{label}.toml"

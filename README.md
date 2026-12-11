@@ -131,6 +131,8 @@ Choose **Network objects → Quality of Service · Explicit DSCP**, then select 
 
 Choose **Connection Manager** in Explore, then select **Read connection counters** to inspect the target's cumulative open, close, rejection, and timeout totals. The CLI `manager-info` command exports the same results. [Connection Manager counters](docs/OPERATIONS.md#inspect-connection-manager-counters)
 
+For a Forward_Open size rejection, **Diagnostics** shows the affected direction when the peer identifies it, the requested wire size, and any reported maximum. Explore and the CLI also interpret these rejections for Class 3 connections. [Forward_Open size diagnostics](docs/OPERATIONS.md#diagnose-a-forward_open-size-rejection)
+
 Open **Connection data** under the same preset to inspect one active connection on a supporting target. Enter its connection number or the three identifiers from Forward_Open. The CLI `connection-data` command returns the same record as JSON. [Connection data](docs/OPERATIONS.md#inspect-one-active-connection)
 
 For a running Workbench connection, **Diagnostics → Adapter connection record → Read active connection record** uses that scan's identifiers automatically. **Copy lookup selector** prepares the selector for the CLI.

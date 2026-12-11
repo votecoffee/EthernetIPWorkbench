@@ -285,9 +285,15 @@ pub(super) fn with_connection<T>(
         Some(route) => format!("Class 3 {name} via {route}"),
         None => format!("Class 3 {name}"),
     };
-    let (body, _) = session
-        .cip(service, 6, &request, None)
-        .map_err(|error| format!("{}: {error}", operation()))?;
+    let (body, _) = session.cip(service, 6, &request, None).map_err(|error| {
+        let mut message = format!("{}: {error}", operation());
+        if let Some(size) =
+            crate::scanner::ForwardOpenSizeRejection::from_cip(service, &open, &error)
+        {
+            message.push_str(&format!(" · {size}"));
+        }
+        message
+    })?;
     let close = ForwardCloseRequest {
         priority_tick: open.priority_tick,
         timeout_ticks: open.timeout_ticks,

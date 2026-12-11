@@ -577,7 +577,7 @@ cip_class3_reply_size = 800
 
 Each direction accepts 8–4,002 bytes, including the two-byte sequence. If either direction exceeds 511 bytes, the Workbench uses Large Forward_Open (0x5B) for both fields. Choose sizes supported by the target and every bridge in the path. [Forward_Open network connection parameters](https://www.hilscher.com/fileadmin/cms_upload/en-US/Resources/pdf/EtherNetIP_Adapter_Protocol_API_20_EN.pdf#page=30)
 
-A rejected open shows the service and CIP status words. Some devices return a supported size in an additional status word. [Rockwell Large Forward_Open limits and status words](https://www.rockwellautomation.com/en-fi/docs/rslinx-classic/4-60/rslinx-classic-help-ditamap/software-development-kit/introducing-rslinx-classic-sdk/api-function-reference/cip-communications/understanding-cip-communication/dtl_cip_large_conn_open-rtn-value.html)
+A rejected open shows the service and CIP status words. The same message includes any [Forward_Open size rejection details](#diagnose-a-forward_open-size-rejection).
 
 The Class 3 report records the O→T request size as `class3_size` and includes `class3_reply_size` when the T→O reply size differs. The report also records `large_forward_open`. These two profile sizes apply to saved reads. Reviewed Class 3 writes use a single size for both directions. Cyclic I/O has its own connection sizes and Forward_Open setting.
 
@@ -884,6 +884,14 @@ Shared-memory readers acquire the lock, copy and promptly release it. Discard an
 For C#, use the .NET 8 example to read the latest sample over HTTP or Windows shared memory, or to catch up on retained HTTP history. CLI process supervision can also start and stop a scanner session. A C ABI for embedding the scanner is prospective work. [C# feed reader](../examples/dotnet/README.md)
 
 Use the separate .NET 8 example to subscribe to MQTT with a locked MQTTnet dependency. [C# MQTT feed reader](../examples/dotnet-mqtt/README.md)
+
+### Diagnose a Forward_Open size rejection
+
+Open **Diagnostics** for a Class 1 failure. For Class 3, check the Explore error or CLI error output. CIP general status `0x01` with extended `0x0127` identifies O→T, and `0x0128` identifies T→O. The legacy `0x0109` code leaves the direction unknown. The raw CIP words remain visible. If the responding node supplies a maximum, the app shows it in wire bytes. [ODVA size error response fields](https://www.odva.org/wp-content/uploads/2022/07/EtherNetIPReleaseNotes.pdf#page=10) · [Connection Manager extended status values](https://support.ptc.com/help/kepware/drivers/en/kepware/drivers/OMRONNJETHERNET/0x0001_Extended_Error_Codes.html)
+
+The wire sizes come from the actual request and include the two-byte sequence plus any configured Class 1 Run/Idle header. In a Class 3 profile, the request and reply sizes already include the sequence. Use the device or bridge documentation to verify how the peer's limit applies to the connection. A rejected open leaves the profile settings as saved.
+
+Class 1 capture reports and HTTP connection diagnostics expose `forward_open_size_rejection` with `service`, `extended_code`, `direction`, `requested_ot_bytes`, `requested_to_bytes`, and `reported_max_bytes`. Direction and maximum can be absent in TOML or null in HTTP. HTTP reports a null object when the rejection does not apply.
 
 ### Inspect a live Class 1 connection
 

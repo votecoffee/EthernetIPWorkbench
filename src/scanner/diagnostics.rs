@@ -1,4 +1,4 @@
-use super::{Identity, Value};
+use super::{EipError, ForwardOpenRequest, Identity, Value};
 use crate::explicit::ConnectionTriad;
 use std::{
     fmt,
@@ -201,6 +201,75 @@ impl fmt::Display for CloseOutcome {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionDirection {
+    OriginatorToTarget,
+    TargetToOriginator,
+}
+
+/// Network parameter sizes from an explicitly rejected Forward_Open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ForwardOpenSizeRejection {
+    pub service: u8,
+    pub extended_code: u16,
+    /// The legacy invalid-size code does not identify a direction.
+    pub direction: Option<ConnectionDirection>,
+    pub requested_ot_bytes: u16,
+    pub requested_to_bytes: u16,
+    /// The responding node may omit the maximum. This is a wire size.
+    pub reported_max_bytes: Option<u16>,
+}
+
+impl ForwardOpenSizeRejection {
+    pub(crate) fn from_cip(
+        service: u8,
+        open: &ForwardOpenRequest,
+        error: &EipError,
+    ) -> Option<Self> {
+        let EipError::Cip { status: 1, ext } = error else {
+            return None;
+        };
+        let &extended_code = ext.first()?;
+        let direction = match extended_code {
+            0x0109 => None,
+            0x0127 => Some(ConnectionDirection::OriginatorToTarget),
+            0x0128 => Some(ConnectionDirection::TargetToOriginator),
+            _ => return None,
+        };
+        Some(Self {
+            service,
+            extended_code,
+            direction,
+            requested_ot_bytes: open.o_to_t_params.size,
+            requested_to_bytes: open.t_to_o_params.size,
+            reported_max_bytes: ext.get(1).copied(),
+        })
+    }
+}
+
+impl fmt::Display for ForwardOpenSizeRejection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (ot, to) = (self.requested_ot_bytes, self.requested_to_bytes);
+        match self.direction {
+            Some(ConnectionDirection::OriginatorToTarget) => {
+                write!(f, "O->T size rejected ({ot} wire bytes requested)")?
+            }
+            Some(ConnectionDirection::TargetToOriginator) => {
+                write!(f, "T->O size rejected ({to} wire bytes requested)")?
+            }
+            None => write!(
+                f,
+                "Connection size rejected (O->T {ot}, T->O {to} wire bytes requested, direction unavailable)"
+            )?,
+        }
+        if let Some(bytes) = self.reported_max_bytes {
+            write!(f, ". Peer reported a maximum of {bytes} wire bytes")?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Status {
     pub state: &'static str,
@@ -208,6 +277,7 @@ pub struct Status {
     pub identity_error: Option<String>,
     pub network_error: Option<String>,
     pub cip_error: Option<String>,
+    pub forward_open_size_rejection: Option<ForwardOpenSizeRejection>,
     pub actual: Option<(u32, u32)>,
     /// Identifiers echoed by an accepted Forward_Open for this session generation.
     pub forward_open_triad: Option<ConnectionTriad>,

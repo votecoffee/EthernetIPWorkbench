@@ -1111,6 +1111,8 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
         "class3-routed-large-reply-packet": (96, 800),
         "class3-large-request-packet": (800, 96),
         "class3-asymmetric-reply-over-limit": (96, 32),
+        "class3-routed-large-size-reply-open-reject": (96, 800),
+        "class3-size-request-open-reject": (80, 256),
     }.get(mode, (symmetric_size, symmetric_size))
     explicit_write = mode.startswith("explicit-write")
     object_readers = {
@@ -1142,7 +1144,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
     object_reader = next((reader for name, reader in object_readers.items() if mode.startswith(name)), None)
     report_explicit = (
         connected or explicit_write or mode == "saved-reads" or mode.startswith("multiple-service")
-        or object_reader is not None
+        or object_reader is not None or mode == "size-reject-to"
     )
     multicast_mode = mode.removeprefix("routed-io-")
     multicast = multicast_mode.startswith("multicast")
@@ -1329,6 +1331,10 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                         response = rr_reply(bytes.fromhex("D4 00 01 01 11 03"))
                     elif mode == "class3-large-open-reject":
                         response = rr_reply(bytes.fromhex("DB 00 01 02 26 01 F8 01"))
+                    elif mode == "class3-routed-large-size-reply-open-reject":
+                        response = rr_reply(bytes.fromhex("DB 00 01 02 28 01 F8 01"))
+                    elif mode == "class3-size-request-open-reject":
+                        response = rr_reply(bytes.fromhex("D4 00 01 01 27 01"))
                     else:
                         response = rr_reply(bytes((service | 0x80, 0, 0, 0)) + reply)
                 elif service in (0x54, 0x5B) and object_class == 6:
@@ -1360,8 +1366,9 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                         )
                         expected_output = 0x4212 if mode == "variable-output" else 0x4008 if owner else 0x4002
                         assert ot_params & 0xE3FF == expected_output
+                        has_input_header = owner or mode == "size-reject-to"
                         expected_input = (0x2006 if multicast else 0x4212 if mode == "variable-input"
-                                          else 0x400A if owner else 0x4006)
+                                          else 0x400A if has_input_header else 0x4006)
                         assert to_params & 0xE3FF == expected_input
                         path_offset = 36
                     assert transport == 1
@@ -1386,6 +1393,13 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                                   })
                     if mode == "reject":
                         response = rr_reply(bytes.fromhex("D4 00 01 01 09 01"))
+                    elif mode == "size-reject-to":
+                        assert "rejected_open" not in report
+                        report["rejected_open"] = {
+                            "service": service, "ot_bytes": ot_params & 0x1FF,
+                            "to_bytes": to_params & 0x1FF,
+                        }
+                        response = rr_reply(bytes.fromhex("D4 00 01 02 28 01 06 00"))
                     else:
                         ot_api, to_api = (1250, 1500) if mode in (
                             "different-api", "pause-different-api",
@@ -1615,6 +1629,7 @@ def main():
         "class3-sized", "class3-large-packet", "class3-routed-large-packet", "class3-large-open-reject",
         "class3-asymmetric-standard-packet", "class3-routed-large-reply-packet", "class3-large-request-packet",
         "class3-asymmetric-reply-over-limit",
+        "class3-routed-large-size-reply-open-reject", "class3-size-request-open-reject", "size-reject-to",
         "class3-write", "class3-routed-large-write", "class3-write-open-reject",
         "class3-write-close-reject", "class3-write-bad-sequence", "class3-write-gui",
         "class3-write-gui-unconfirmed",
