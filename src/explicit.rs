@@ -85,7 +85,7 @@ pub use lldp_neighbor::{
     LldpPreemption, read_lldp_neighbor,
 };
 pub use manager_info::{CONNECTION_MANAGER_CLASS, ManagerInfo, read_manager_info};
-pub use multiple::run_saved_reads_packet;
+pub use multiple::{FailedReadPacket, run_saved_reads_packet};
 pub use object_list::{ObjectList, read_object_list};
 pub use parameter_group::{
     PARAMETER_GROUP_CLASS, PARAMETER_GROUP_PAGE_SIZE, ParameterGroupContents, ParameterGroupMember,
@@ -223,6 +223,9 @@ pub struct SavedRead {
     pub route: Option<Route>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<Selection>,
+    /// Expected whole CIP reply data length, excluding the service reply header.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_bytes: Option<u16>,
 }
 
 pub fn validate_saved_reads(reads: &[SavedRead]) -> std::result::Result<(), String> {

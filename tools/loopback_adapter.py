@@ -1135,7 +1135,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
     }
     object_reader = next((reader for name, reader in object_readers.items() if mode.startswith(name)), None)
     report_explicit = (
-        connected or explicit_write or mode in ("saved-reads", "multiple-service")
+        connected or explicit_write or mode == "saved-reads" or mode.startswith("multiple-service")
         or object_reader is not None
     )
     multicast_mode = mode.removeprefix("routed-io-")
@@ -1212,6 +1212,8 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                     cip = identity_attribute_reply(message, attrs)
                 if mode == "class3-routed-packet-unsupported":
                     cip = bytes.fromhex("8A 00 08 00")
+                elif mode == "class3-routed-packet-second-reject" and len(requests) == 2:
+                    cip = bytes.fromhex("8A 00 1A 01 26 01")
                 report.setdefault("connected_reply_sizes", []).append(len(cip) + 2)
                 response = (struct.pack("<IHHHHIHH", 0, 0, 2, 0xA1, 4, to, 0xB1, len(cip) + 2)
                             + sequence + cip)
@@ -1233,12 +1235,18 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                     response = rr_reply(object_reader(cip, mode, report))
                     tcp.sendall(struct.pack("<HHII8sI", cmd, len(response), SESSION, 0, ctx, 0) + response)
                     continue
-                if mode in ("saved-reads", "multiple-service"):
+                if mode == "saved-reads" or mode.startswith("multiple-service"):
                     report.setdefault("explicit_requests", []).append(cip.hex())
-                if mode == "multiple-service":
+                if mode.startswith("multiple-service"):
                     assert set(items) == {0, 0xB2} and not items[0]
-                    result = (routed_packet_reply(cip, attrs, report) if service == 0x52
-                              else multiple_service_reply(cip, attrs))
+                    second_rejected = mode.endswith("second-reject") and len(report["explicit_requests"]) == 2
+                    if second_rejected:
+                        result = (bytes.fromhex("D2 00 01 01 11 03") if service == 0x52
+                                  else bytes.fromhex("8A 00 1A 01 26 01"))
+                    elif service == 0x52:
+                        result = routed_packet_reply(cip, attrs, report)
+                    else:
+                        result = multiple_service_reply(cip, attrs)
                     response = rr_reply(result)
                     tcp.sendall(struct.pack("<HHII8sI", cmd, len(response), SESSION, 0, ctx, 0) + response)
                     continue
@@ -1517,7 +1525,8 @@ def main():
         "slow-input", "pause-different-api",
         "identity-then-owner", "routed-owner", "routed-large-owner",
         "routed-owner-replacement", "routed-owner-unexpected-peer",
-        "explicit", "saved-reads", "multiple-service", "large-keyed", "routed", "variable-input", "large-variable-input",
+        "explicit", "saved-reads", "multiple-service", "multiple-service-second-reject",
+        "large-keyed", "routed", "variable-input", "large-variable-input",
         "attribute-list", "attribute-list-mixed", "attribute-list-malformed", "attribute-list-unsupported",
         "class-info", "class-info-malformed", "class-info-empty", "port-info", "port-info-optional", "port-info-malformed",
         "tcpip-info-diagnostics", "tcpip-info-diagnostics-optional", "tcpip-info-diagnostics-malformed",
@@ -1576,7 +1585,7 @@ def main():
         "explicit-write-current-no-reply", "explicit-write-current-router", "explicit-write-gui-current",
         "class3-packet", "class3-packet-close-reject",
         "class3-routed", "class3-routed-extended-port", "class3-routed-open-reject",
-        "class3-routed-packet", "class3-routed-packet-unsupported",
+        "class3-routed-packet", "class3-routed-packet-unsupported", "class3-routed-packet-second-reject",
         "class3-sized", "class3-large-packet", "class3-routed-large-packet", "class3-large-open-reject",
         "class3-write", "class3-routed-large-write", "class3-write-open-reject",
         "class3-write-close-reject", "class3-write-bad-sequence", "class3-write-gui",

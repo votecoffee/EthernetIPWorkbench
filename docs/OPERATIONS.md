@@ -505,11 +505,11 @@ In **Explore**, expand **Saved reads**, choose a **Read mode**, and select **Rea
 | Read mode | CLI options | Use |
 |---|---|---|
 | Unconnected sequential | None | Direct or routed reads in profile order |
-| Unconnected Multiple Service Packet | `--multiple-service-packet` | One CIP request for direct reads or reads with a shared route |
+| Unconnected Multiple Service Packet | `--multiple-service-packet` | Size-aware packets for direct reads or reads with a shared route |
 | Class 3 sequential | `--connected` | Ordered reads on one direct or routed Class 3 connection |
-| Class 3 Multiple Service Packet | `--connected --multiple-service-packet` | One CIP request on a supported direct or routed Class 3 connection |
+| Class 3 Multiple Service Packet | `--connected --multiple-service-packet` | Size-aware packets on one supported direct or routed Class 3 connection |
 
-Choose **Unconnected sequential** when the list contains different routes or a mix of direct and routed reads. When the job finishes, expand **Saved read results** to see the mode used and each request's decoded value, raw bytes or error. Class 3 results show the Forward_Close outcome and the route when used. A Class 3 Multiple Service Packet error appears above the individual results.
+Choose **Unconnected sequential** when the list contains different routes or a mix of direct and routed reads. When the job finishes, expand **Saved read results** to see the mode used and each request's decoded value, raw bytes or error. Class 3 results show the Forward_Close outcome and the route when used. A Multiple Service Packet error appears above any individual results.
 
 Select **Save JSON** to save the displayed batch, including any failures, in the output directory configured under **Logging**. The filename starts with `saved-reads-` and includes the UTC save time. The app creates a new file for each save, shows its path, and reports any write error while keeping the batch available. The report uses the same JSON fields as `read-saved-all`.
 
@@ -530,15 +530,15 @@ In the default mode, the GUI and CLI run the profile's saved requests in order o
 
 Exit code 0 means every CIP read returned a successful reply. A CIP rejection or lost exchange produces exit code 1 with the per-request report. If the profile contains no requests or the session fails to register, the CLI reports the setup error on stderr.
 
-#### Combine reads in one unconnected packet
+#### Combine reads in unconnected packets
 
 ~~~powershell
 .\target\release\eipmaster-cli.exe read-saved-all .local\device.toml --multiple-service-packet
 ~~~
 
-Use this option with a target that supports unconnected CIP Multiple Service Packet. Leave every saved read's `route` unset for a direct batch. To route the packet, set the same `route` on every saved read and set the first bridge's address in `device_ip`. For example, assign `route = "1/3"` to every entry to read from slot 3. The scanner sends one Unconnected Send through the bridge and decodes the target's embedded replies in profile order. [Rockwell CIP Multiple Service Packet format](https://literature.rockwellautomation.com/idc/groups/literature/documents/pm/1756-pm020_-en-p.pdf) · [Unconnected Send encoding in pycomm3](https://github.com/ottowayi/pycomm3/blob/master/pycomm3/packets/util.py)
+Use this option with a target that supports unconnected CIP Multiple Service Packet. Leave every saved read's `route` unset for a direct batch. To route the packet, set the same `route` on every saved read and set the first bridge's address in `device_ip`. For example, assign `route = "1/3"` to every entry to read from slot 3. The scanner budgets 504 bytes of CIP data per packet. For a routed request, this includes the Unconnected Send wrapper and encoded route. All packets reuse one registered session, and the embedded replies remain in profile order. [Rockwell CIP Multiple Service Packet format](https://literature.rockwellautomation.com/idc/groups/literature/documents/pm/1756-pm020_-en-p.pdf) · [Unconnected Send encoding in pycomm3](https://github.com/ottowayi/pycomm3/blob/master/pycomm3/packets/util.py)
 
-Each embedded CIP rejection keeps its status words in the JSON report and produces exit code 1. Routed embedded replies also include the bridge, route, and `reply_from`. A rejection of the whole packet or an invalid reply table produces a diagnostic on stderr and exit code 1. A routed diagnostic identifies the bridge rejection or target rejection. Hosts and bridges can limit unconnected packet size. For a target that cannot accept a full packet, use the default sequential mode.
+Each embedded CIP rejection keeps its status words in the JSON report and allows later reads to run. Routed embedded replies also include the bridge, route, and `reply_from`. A rejection or invalid reply on the first packet produces a diagnostic on stderr. A failure on a later packet retains the preceding results and records `packet_error` and `failed_packet` in JSON. The failed packet identifies the one-based first read, the number of reads it carried, and whether the failure came from the router, target, or exchange. Exit code 1 applies in each case. Use sequential mode when the device does not support this service or a single request cannot fit with the selected route.
 
 #### Run Class 3 connected reads
 
@@ -571,9 +571,13 @@ The Class 3 JSON fields `class3_size` and `large_forward_open` record the reques
 .\target\release\eipmaster-cli.exe read-saved-all .local\device.toml --connected --multiple-service-packet
 ~~~
 
-The target must support Multiple Service Packet on its Class 3 connection. Both flags can appear in either order. The command sends one packet for a direct batch or a batch with one shared route. The default size leaves 502 bytes for the CIP request or reply. Deduct two bytes from a custom size to get the usable CIP limit. Oversized requests are rejected before Forward_Open, and incoming replies must fit the same requested size. [Rockwell CIP Multiple Service Packet format](https://literature.rockwellautomation.com/idc/groups/literature/documents/pm/1756-pm020_-en-p.pdf)
+The target must support Multiple Service Packet on its Class 3 connection. Both flags can appear in either order. The command groups reads into as many packets as needed on one direct or shared-route Class 3 connection. The default size leaves 502 bytes for a CIP request or reply. Deduct two bytes from a custom size to get the usable CIP limit. If a single read cannot fit, preflight rejects the batch before Forward_Open. Incoming replies must fit the requested connection size. [Rockwell CIP Multiple Service Packet format](https://literature.rockwellautomation.com/idc/groups/literature/documents/pm/1756-pm020_-en-p.pdf)
 
-Valid embedded replies and rejections appear in `results` in profile order. A whole-packet rejection or an invalid reply produces a `packet_error` and an empty `results` array. The report keeps the separate `forward_close` result. Exit code 0 requires successful reads and a confirmed close.
+Valid embedded replies and rejections appear in `results` in profile order. A whole-packet rejection or invalid reply stops the batch, retaining earlier results and the `packet_error`, `failed_packet`, and `forward_close` fields. Exit code 0 requires successful reads and a confirmed close.
+
+#### Supply expected reply lengths
+
+Before saving a read in Explore, enable **Expected reply size for batching** and enter the maximum expected length of the full reply payload. For a TOML profile, add `reply_bytes` under the relevant `[[app.cip_reads]]` entry. For example, the Identity Object serial number uses `reply_bytes = 4`. Include all payload bytes, even when **Decode reply field** selects only a subset. The planner adds the packet and embedded reply headers and offset entries. Omit the hint for an unknown length. The planner then counts only that reply’s header and offset, so actual replies can still exceed the device or connection limit. The hint affects grouping and has no effect on decoding or the returned raw bytes.
 
 ## Start offline
 

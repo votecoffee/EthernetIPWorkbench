@@ -184,6 +184,7 @@ mod tests {
                 },
                 route: route.map(|route| route.parse().unwrap()),
                 selection: None,
+                reply_bytes: None,
             })
             .collect();
         device
@@ -2404,6 +2405,7 @@ mod tests {
         let saved = toml::from_str(
             r#"
 name = "Test reply"
+reply_bytes = 32
 selection = { offset = 2, kind = "U16", big_endian = true, swap = "bytes_in_words" }
 path = { class = 4, instance = 101, attribute = 3 }
 "#,
@@ -2427,6 +2429,8 @@ path = { class = 4, instance = 101, attribute = 3 }
                 "{expected}"
             );
         }
+        click(&mut device, &ctx, size, "Save / update read");
+        assert_eq!(device.preferences.cip_reads[0].reply_bytes, Some(32));
         assert!(!device.explorer.busy() && device.connection.is_none());
     }
 

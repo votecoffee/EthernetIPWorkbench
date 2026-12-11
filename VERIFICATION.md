@@ -631,7 +631,11 @@ The pinned OpENer 2.3 Windows loopback build accepted a standard Class 3 Forward
 
 ## Multiple Service Packet over Class 3
 
-The Windows localhost fixture confirmed one connected exchange and an ordered result for each embedded read. A mixed reply with packet status `0x1E` retained the embedded rejection and later successful replies. A separate test kept all successful reads when Forward_Close was rejected. A 508-byte request was rejected before opening a session because the Class 3 connection allows 502 CIP bytes after the sequence field. The pinned OpENer 2.3 build returned packet-level CIP status `0x08` and confirmed Forward_Close. The CLI reported that rejection separately from close and left the individual results empty. Successful grouped reads still need a physical target test.
+The Windows localhost fixture confirmed one connected exchange and an ordered result for each embedded read. A mixed reply with packet status `0x1E` retained the embedded rejection and later successful replies. A separate test kept all successful reads when Forward_Close was rejected. Before size-aware packing, a 508-byte request was rejected before opening a session because the Class 3 connection allows 502 CIP bytes after the sequence field. The pinned OpENer 2.3 build returned packet-level CIP status `0x08` and confirmed Forward_Close. The CLI reported that rejection separately from close and left the individual results empty. Successful grouped reads still need a physical target test.
+
+## Size-aware Multiple Service Packets
+
+The Windows localhost Explore harness verified a 64-read request split into 49 and 15 reads directly, 46 and 18 through an Unconnected Send route, and 49 and 15 on one routed Class 3 connection. With a 23-byte reply hint, 50 reads split into packets of 17, 17, and 16. An embedded rejection retained CIP extended status and allowed the following packets to run. A whole-packet rejection on the second exchange, from either the target or the unconnected router, retained the first 17 results and identified the failed range without sending the third packet. The Class 3 case still confirmed close. A single reply that exceeded the declared Class 3 budget failed before opening a session. Physical adapter support and size limits remain open.
 
 ## Explore saved-read modes
 

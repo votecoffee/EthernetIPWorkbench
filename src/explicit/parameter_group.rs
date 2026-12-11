@@ -85,6 +85,7 @@ pub fn read_parameter_group(
         },
         route: route.clone(),
         selection: None,
+        reply_bytes: None,
     };
     let mut query = |request: &SavedRead| reader.read_request(request.path, request.route.as_ref());
     let mut results = run_ordered(

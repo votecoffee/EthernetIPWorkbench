@@ -1,8 +1,8 @@
-use super::multiple::{decode_packet, request_packet};
+use super::multiple::{FailedReadPacket, PacketReads, decode_packet};
 use super::{
     Command, EipError, Envelope, Item, MAX_CIP_PATH_BYTES, Result, Route, RoutedReadError,
-    SavedRead, SavedReadBatch, SavedReadMode, SavedReadResult, Session, batch::run_ordered, cpf,
-    is_unicast, item_type, le16, le32, protocol, read_message, reply_body, validate_saved_reads,
+    SavedRead, SavedReadBatch, SavedReadMode, Session, batch::run_ordered, cpf, is_unicast,
+    item_type, le16, le32, protocol, read_message, reply_body, validate_saved_reads,
 };
 use crate::scanner::{CloseOutcome, encode_large_open, forward_close};
 use ethernetip_connections::forward_open::{
@@ -82,6 +82,7 @@ pub struct ConnectedReadBatch {
 pub struct ConnectedPacketBatch {
     pub connection: ConnectedReadBatch,
     pub packet_error: Option<EipError>,
+    pub failed_packet: Option<FailedReadPacket>,
 }
 
 /// Run direct saved reads or reads with one shared route over one Class 3 TCP connection.
@@ -127,8 +128,8 @@ pub(super) fn run_connected_sized(
     })
 }
 
-/// Run a Multiple Service Packet on one direct or routed Class 3 connection.
-/// A whole-packet error leaves the individual outcomes unavailable and retains Forward_Close.
+/// Run Multiple Service Packets on one direct or routed Class 3 connection.
+/// A whole-packet error preserves earlier results and the Forward_Close outcome.
 pub fn run_saved_reads_connected_packet(
     adapter: Ipv4Addr,
     local: Ipv4Addr,
@@ -144,24 +145,25 @@ pub(super) fn run_connected_packet_sized(
     size: Class3Size,
 ) -> std::result::Result<ConnectedPacketBatch, String> {
     let route = connection_route(&reads)?;
-    let requests: Vec<_> = reads.iter().map(|entry| read_message(entry.path)).collect();
-    let packet = request_packet(&requests);
-    size.check_request(packet.len(), "packet")?;
-    let (reply, forward_close) =
+    let limit = usize::from(size.bytes()) - 2;
+    let plan = PacketReads::plan(&reads, limit, limit)?;
+    let ((results, failure), forward_close) =
         with_connection(adapter, local, route.as_ref(), size, |connection| {
-            connection.exchange(&packet, |data| decode_packet(data, &requests))
+            plan.execute(reads, |packet, requests| {
+                connection.exchange(packet, |data| decode_packet(data, requests))
+            })
         })
         .map_err(|error| error.to_string())?;
-    let (results, packet_error) = match reply {
-        Ok(outcomes) => (
-            reads
-                .into_iter()
-                .zip(outcomes)
-                .map(|(request, outcome)| SavedReadResult { request, outcome })
-                .collect(),
-            None,
-        ),
-        Err(error) => (Vec::new(), Some(error)),
+    let (packet_error, failed_packet) = match failure {
+        Some((range, error)) => {
+            let reply_from = if matches!(error, EipError::Cip { .. }) {
+                "target"
+            } else {
+                "exchange"
+            };
+            (Some(error), Some(FailedReadPacket::new(range, reply_from)))
+        }
+        None => (None, None),
     };
     Ok(ConnectedPacketBatch {
         connection: ConnectedReadBatch {
@@ -175,6 +177,7 @@ pub(super) fn run_connected_packet_sized(
             forward_close,
         },
         packet_error,
+        failed_packet,
     })
 }
 

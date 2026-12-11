@@ -177,13 +177,13 @@ Use **Explore → Saved reads → Read all saved** or CLI `read-saved-all` to ru
 
 Choose **Save JSON** in **Saved read results** to keep the batch in the output directory configured in Logging.
 
-For targets that support unconnected Multiple Service Packet, add `--multiple-service-packet` to CLI `read-saved-all` to send the reads in one CIP request. The list can contain all direct reads or reads with one shared route. The JSON retains each decoded reply and CIP error. [Packet mode](docs/OPERATIONS.md#combine-reads-in-one-unconnected-packet)
+For targets that support unconnected Multiple Service Packet, add `--multiple-service-packet` to CLI `read-saved-all` to group reads into CIP requests sized for direct or shared-route batches. The JSON retains each decoded reply and CIP error. [Packet mode](docs/OPERATIONS.md#combine-reads-in-unconnected-packets)
 
 Add `--connected` to run saved reads on one Class 3 connection and report its Forward_Close outcome. Leave all routes unset for a direct connection, or set the same route on every saved read and enter the first bridge's IP in **Device**. [Connected read mode](docs/OPERATIONS.md#run-class-3-connected-reads)
 
 In a Class 3 mode, **Class 3 connection size** defaults to 504 bytes per direction. Set a larger supported size in Explore or through `[app].cip_class3_size` for CLI profiles. Sizes above 511 bytes use Large Forward_Open. [Class 3 connection size](docs/OPERATIONS.md#choose-a-class-3-connection-size)
 
-Combine `--connected --multiple-service-packet` to group the saved reads on that Class 3 connection. The report preserves any packet-level error and the close outcome. [Connected packet mode](docs/OPERATIONS.md#combine-reads-on-a-class-3-connection)
+Combine `--connected --multiple-service-packet` to group the saved reads on that Class 3 connection. Set **Expected reply size for batching** on a saved read, or enter `reply_bytes` in its TOML entry, to account for the full reply payload. A failed packet keeps earlier read results and the separate close outcome. [Connected packet mode](docs/OPERATIONS.md#combine-reads-on-a-class-3-connection)
 
 ### Save and restore settings
 
@@ -461,6 +461,8 @@ The hardware compatibility matrix and its per-run evidence format were inspired 
 Thanks to Sergio Gallegos and the rust-ethernet-ip contributors for the [benchmark reporting practices](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/docs/HARDWARE_COMPATIBILITY.md#performance-characterization) that informed the GUI qualification summary.
 
 Sergio Gallegos’s rust-ethernet-ip project also informed two Codex workflows. We adapted its operator handoff and evidence review for Class 1 bench qualification, and its test selection by changed surface for our Windows CLI, GUI and software interfaces. [Upstream hardware validation handoff](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/.agents/skills/hardware-validation-handoff/SKILL.md) · [Upstream code change verification](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/.agents/skills/code-change-verification/SKILL.md)
+
+Sergio Gallegos’s work on packing already encoded CIP requests and accounting for Unconnected Send overhead informed our size-aware saved-read batching. [Upstream packet packing implementation](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/src/client/batch_exec.rs#L378-L438)
 
 ## License
 

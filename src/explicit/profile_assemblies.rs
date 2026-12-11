@@ -71,6 +71,7 @@ pub fn check_profile_assemblies(settings: &Settings) -> Result<ProfileAssemblyCh
                 },
                 route: route.clone(),
                 selection: None,
+                reply_bytes: None,
             });
         }
     }

@@ -8,53 +8,191 @@ use std::net::Ipv4Addr;
 const SERVICE: u8 = 0x0a;
 const EMBEDDED_SERVICE_ERROR: u8 = 0x1e;
 
-/// Run direct saved reads or reads with a shared route in one unconnected Multiple Service Packet.
-/// Return an error for a failed envelope or an inconsistent reply table.
+const UNCONNECTED_CIP_BUDGET: usize = 504;
+const MSP_REQUEST_HEADER: usize = 8;
+const MSP_REPLY_HEADER: usize = 6;
+const OFFSET_BYTES: usize = 2;
+const CIP_REPLY_HEADER: usize = 4;
+
+/// Indices of the saved reads in a failed packet. The first read is numbered one.
+#[derive(Debug, serde::Serialize)]
+pub struct FailedReadPacket {
+    pub first_read: usize,
+    pub read_count: usize,
+    pub reply_from: &'static str,
+}
+
+pub(super) struct PacketReads {
+    requests: Vec<Vec<u8>>,
+    groups: Vec<std::ops::Range<usize>>,
+}
+
+impl PacketReads {
+    pub(super) fn plan(
+        reads: &[SavedRead],
+        request_limit: usize,
+        reply_limit: usize,
+    ) -> std::result::Result<Self, String> {
+        let requests: Vec<_> = reads.iter().map(|entry| read_message(entry.path)).collect();
+        let mut groups = Vec::new();
+        let mut start = 0;
+        let mut request_bytes = MSP_REQUEST_HEADER;
+        let mut reply_bytes = MSP_REPLY_HEADER;
+        for (index, (read, request)) in reads.iter().zip(&requests).enumerate() {
+            let request_cost = OFFSET_BYTES + request.len();
+            let reply_cost =
+                OFFSET_BYTES + CIP_REPLY_HEADER + usize::from(read.reply_bytes.unwrap_or(0));
+            if request_bytes + request_cost > request_limit
+                || reply_bytes + reply_cost > reply_limit
+            {
+                if index > start {
+                    groups.push(start..index);
+                }
+                start = index;
+                request_bytes = MSP_REQUEST_HEADER;
+                reply_bytes = MSP_REPLY_HEADER;
+                if request_bytes + request_cost > request_limit {
+                    return Err(format!(
+                        "Saved read {:?} needs {} CIP request bytes in one packet. The limit is {request_limit} bytes.",
+                        read.name,
+                        request_bytes + request_cost
+                    ));
+                }
+                if reply_bytes + reply_cost > reply_limit {
+                    return Err(format!(
+                        "Saved read {:?} needs {} estimated CIP reply bytes in one packet. The limit is {reply_limit} bytes.",
+                        read.name,
+                        reply_bytes + reply_cost
+                    ));
+                }
+            }
+            request_bytes += request_cost;
+            reply_bytes += reply_cost;
+        }
+        if start < reads.len() {
+            groups.push(start..reads.len());
+        }
+        Ok(Self { requests, groups })
+    }
+
+    pub(super) fn execute<E>(
+        self,
+        reads: Vec<SavedRead>,
+        mut exchange: impl FnMut(&[u8], &[Vec<u8>]) -> std::result::Result<Vec<SavedReadOutcome>, E>,
+    ) -> (Vec<SavedReadResult>, Option<(std::ops::Range<usize>, E)>) {
+        let mut results = Vec::with_capacity(reads.len());
+        let mut reads = reads.into_iter();
+        for group in self.groups {
+            let requests = &self.requests[group.clone()];
+            match exchange(&request_packet(requests), requests) {
+                Ok(outcomes) => results.extend(
+                    reads
+                        .by_ref()
+                        .take(group.len())
+                        .zip(outcomes)
+                        .map(|(request, outcome)| SavedReadResult { request, outcome }),
+                ),
+                Err(error) => return (results, Some((group, error))),
+            }
+        }
+        (results, None)
+    }
+}
+
+impl FailedReadPacket {
+    pub(super) fn new(group: std::ops::Range<usize>, reply_from: &'static str) -> Self {
+        Self {
+            first_read: group.start + 1,
+            read_count: group.len(),
+            reply_from,
+        }
+    }
+}
+
+pub(super) struct UnconnectedPacketBatch {
+    pub batch: SavedReadBatch,
+    pub failure: Option<(std::ops::Range<usize>, RoutedReadError)>,
+}
+
+/// Run direct saved reads or reads with a shared route in unconnected Multiple Service Packets.
+/// Return an error for a failed packet. Use the saved-read report for partial results.
 pub fn run_saved_reads_packet(
     adapter: Ipv4Addr,
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
 ) -> std::result::Result<SavedReadBatch, String> {
+    let route = SavedReadMode::Packet.batch_route(&reads)?.cloned();
+    let packet = run_unconnected_packets(adapter, local, reads, route.as_ref())?;
+    match packet.failure {
+        Some((_, error)) => Err(packet_error_message(route.as_ref(), &error)),
+        None => Ok(packet.batch),
+    }
+}
+
+pub(super) fn run_unconnected_packets(
+    adapter: Ipv4Addr,
+    local: Ipv4Addr,
+    reads: Vec<SavedRead>,
+    route: Option<&Route>,
+) -> std::result::Result<UnconnectedPacketBatch, String> {
     if reads.is_empty() {
         return Err("The profile has no saved CIP reads".into());
     }
     validate_saved_reads(&reads)?;
-    let route = SavedReadMode::Packet.batch_route(&reads)?;
-    let requests: Vec<_> = reads.iter().map(|entry| read_message(entry.path)).collect();
+    // Encoded read paths and the packet offset table are word-aligned.
+    let route_overhead = route.map_or(0, |route| route.wrap(&[]).len());
+    let plan = PacketReads::plan(
+        &reads,
+        UNCONNECTED_CIP_BUDGET.saturating_sub(route_overhead),
+        UNCONNECTED_CIP_BUDGET,
+    )?;
     let mut reader = Reader::connect(adapter, local).map_err(|error| error.to_string())?;
-    let replies = reader.read_packet(&requests, route)?;
-    let results = reads
-        .into_iter()
-        .zip(replies)
-        .map(|(request, outcome)| SavedReadResult { request, outcome })
-        .collect();
-    Ok(SavedReadBatch {
-        adapter_or_bridge: adapter,
-        local_ip: local,
-        results,
+    let (results, failure) = plan.execute(reads, |packet, requests| {
+        reader.read_packet(packet, requests, route)
+    });
+    Ok(UnconnectedPacketBatch {
+        batch: SavedReadBatch {
+            adapter_or_bridge: adapter,
+            local_ip: local,
+            results,
+        },
+        failure,
     })
+}
+
+pub(super) fn packet_error_message(route: Option<&Route>, error: &RoutedReadError) -> String {
+    match (route, error) {
+        (Some(route), error) => format!("Multiple Service Packet via {route}: {error}"),
+        (
+            None,
+            RoutedReadError::Exchange(error)
+            | RoutedReadError::Target(error)
+            | RoutedReadError::Router(error),
+        ) => format!("Multiple Service Packet: {error}"),
+    }
 }
 
 impl Reader {
     fn read_packet(
         &mut self,
+        packet: &[u8],
         requests: &[Vec<u8>],
         route: Option<&Route>,
-    ) -> std::result::Result<Vec<SavedReadOutcome>, String> {
-        let packet = request_packet(requests);
+    ) -> std::result::Result<Vec<SavedReadOutcome>, RoutedReadError> {
         let session = self
             .0
             .as_mut()
-            .ok_or_else(|| EipError::Closed.to_string())?;
+            .ok_or(RoutedReadError::Exchange(EipError::Closed))?;
         if let Some(route) = route {
-            return session
-                .routed(&packet, route, |data| decode_packet(data, requests))
-                .map_err(|error| format!("Multiple Service Packet via {route}: {error}"));
+            return session.routed(packet, route, |data| decode_packet(data, requests));
         }
         session
-            .unconnected(packet, None)
+            .unconnected(packet.to_vec(), None)
             .and_then(|reply| decode_packet(cip_data(&reply)?, requests))
-            .map_err(|error| format!("Multiple Service Packet: {error}"))
+            .map_err(|error| match error {
+                error @ EipError::Cip { .. } => RoutedReadError::Target(error),
+                error => RoutedReadError::Exchange(error),
+            })
     }
 }
 

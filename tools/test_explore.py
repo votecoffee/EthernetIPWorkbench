@@ -1642,6 +1642,79 @@ def check_attribute_list(exe, root):
     print("Get_Attribute_List passed direct, routed mixed-status, malformed, unsupported, and router rejection checks.")
 
 
+
+def check_split_packets(exe, root, source):
+    route = "1/2/2/192.0.2.100/1/0"
+    packet_flag = "--multiple-service-packet"
+
+    def run_case(label, route_path, mode, attribute, hint, group_sizes, *, rejected=False, connected=False):
+        shared_route = f'route = "{route_path}"\n' if route_path else ""
+        expected_bytes = f"reply_bytes = {hint}\n" if hint is not None else ""
+        profile = root / f"{label}.toml"
+        names = [f"Field {index}" for index in range(sum(group_sizes))]
+        uses_embedded_rejection = label == "split-class3-mixed"
+        profile.write_text(source + "".join(
+            f'\n[[app.cip_reads]]\nname = "{name}"\n{shared_route}{expected_bytes}'
+            f'path = {{ class = 1, instance = 1, attribute = {127 if uses_embedded_rejection and index == 1 else attribute} }}\n'
+            for index, name in enumerate(names)
+        ), encoding="utf-8")
+        flags = [packet_flag, "--connected"] if connected else [packet_flag]
+        result, peer = with_adapter(root, label, [exe, "read-saved-all", profile, *flags], mode)
+        assert result.returncode == int(rejected or uses_embedded_rejection), (result.stdout, result.stderr)
+        document = json.loads(result.stdout)
+        rows = document["results"]
+        assert [item["name"] for item in rows] == (names[:group_sizes[0]] if rejected else names)
+        statuses = ["success"] * len(rows)
+        if uses_embedded_rejection:
+            statuses[1] = "cip_rejected"
+            assert rows[1]["extended_status"] == [0x0302]
+        assert [item["status"] for item in rows] == statuses
+        assert peer["registrations"] == 1 and peer["unregistered"]
+        assert peer["forward_close"] == connected
+        if connected:
+            assert document["forward_close"] == {"outcome": "confirmed"}
+            assert document["connection_route"] == route_path
+        if rejected:
+            assert document["failed_packet"] == {
+                "first_read": group_sizes[0] + 1, "read_count": group_sizes[1],
+                "reply_from": "router" if route_path and not connected else "target",
+            }
+            assert document["packet_error"] == (
+                {"general_status": 1, "extended_status": [0x0311]} if route_path and not connected
+                else {"general_status": 0x1A, "extended_status": [0x0126]}
+            )
+        else:
+            assert "failed_packet" not in document and "packet_error" not in document
+        packets = peer["connected_requests" if connected else "explicit_requests"]
+        assert len(packets) == (2 if rejected else len(group_sizes))
+        for hex_packet, count in zip(packets, group_sizes):
+            packet = bytes.fromhex(hex_packet)
+            assert len(packet) <= (502 if connected else 504)
+            if route_path and not connected:
+                assert packet[0] == 0x52
+                size, = struct.unpack_from("<H", packet, 8)
+                assert packet[12 + size:] == bytes.fromhex("0102120b3139322e302e322e313030000100")
+                packet = packet[10:10 + size]
+            assert packet[0] == 0x0A and struct.unpack_from("<H", packet, 6)[0] == count
+
+    run_case("split-direct-request", None, "multiple-service", 6, None, [49, 15])
+    run_case("split-routed-request", route, "multiple-service", 6, None, [46, 18])
+    run_case("split-class3-request", route, "class3-routed-packet", 6, None, [49, 15], connected=True)
+    run_case("split-class3-mixed", route, "class3-routed-packet", 7, 23, [17, 17, 16], connected=True)
+    run_case("split-direct-failure", None, "multiple-service-second-reject", 7, 23, [17, 17, 16], rejected=True)
+    run_case("split-router-failure", route, "multiple-service-second-reject", 7, 23, [17, 17, 16], rejected=True)
+    run_case("split-class3-failure", route, "class3-routed-packet-second-reject", 7, 23,
+             [17, 17, 16], rejected=True, connected=True)
+
+    oversized = root / "single-packet-reply-too-large.toml"
+    oversized.write_text(source + '\n[[app.cip_reads]]\nname = "Oversized hint"\nreply_bytes = 491\n'
+                         'path = { class = 1, instance = 1, attribute = 7 }\n', encoding="utf-8")
+    result = subprocess.run([exe, "read-saved-all", oversized, packet_flag, "--connected"],
+                            capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
+    assert result.returncode == 1 and not result.stdout
+    assert "503 estimated CIP reply bytes" in result.stderr and "limit is 502 bytes" in result.stderr
+    print("Packet splitting verified direct, routed and Class 3 sizing, embedded results, and later failures.")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
@@ -2107,11 +2180,7 @@ def main():
     assert peer["open_path_hex"] == "010320022401" and peer["unregistered"]
     assert "connected_requests" not in peer and not peer["forward_close"]
 
-    oversized = root / "class3-packet-oversized.toml"
-    oversized.write_text(source + "".join(saved_request(f"Field {i}", 7) for i in range(50)), encoding="utf-8")
-    result = subprocess.run([exe, "read-saved-all", oversized, "--connected", "--multiple-service-packet"],
-                            capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
-    assert result.returncode == 1 and "limit is 502 bytes" in result.stderr
+    check_split_packets(exe, root, source)
 
     for label, route in (("direct", None), ("routed", multi_hop)):
         large = root / f"class3-large-{label}.toml"

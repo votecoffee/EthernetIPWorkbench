@@ -109,7 +109,20 @@ pub(super) fn show(
             ));
         }
         if let Some(error) = &report.packet_error {
-            ui.colored_label(AMBER, format!("Multiple Service Packet failed · {error}"));
+            let range = report
+                .failed_packet
+                .as_ref()
+                .map_or_else(String::new, |packet| {
+                    format!(
+                        " · saved reads {}–{}",
+                        packet.first_read,
+                        packet.first_read + packet.read_count - 1
+                    )
+                });
+            ui.colored_label(
+                AMBER,
+                format!("Multiple Service Packet failed{range} · {error}"),
+            );
         }
         if let Some(close) = &report.forward_close {
             let message = format!("Forward_Close · {close}");

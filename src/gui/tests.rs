@@ -1105,6 +1105,7 @@ fn named_profile_loads_preferences_and_requires_confirmation_to_replace() {
         .cip_reads
         .push(assembly_scanner::explicit::SavedRead {
             name: "Serial".into(),
+            reply_bytes: Some(4),
             route: Some("1/3".parse().unwrap()),
             selection: Some(Selection {
                 offset: 1,
@@ -1147,6 +1148,7 @@ fn named_profile_loads_preferences_and_requires_confirmation_to_replace() {
     assert_eq!(app.preferences.cip_reads.len(), 1);
     assert_eq!(app.preferences.cip_reads[0].name, "Serial");
     assert_eq!(app.preferences.cip_reads[0].path.attribute, Some(6));
+    assert_eq!(app.preferences.cip_reads[0].reply_bytes, Some(4));
     let selection = app.preferences.cip_reads[0].selection.unwrap();
     assert_eq!(selection.offset, 1);
     assert_eq!(selection.kind, Kind::U16);

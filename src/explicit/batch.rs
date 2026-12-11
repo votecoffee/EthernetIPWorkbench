@@ -1,7 +1,8 @@
 use super::{
     Class3Size, EipError, ReadPath, Reader, Route, RoutedReadError, SavedRead,
     connected::{run_connected_packet_sized, run_connected_sized},
-    run_saved_reads_packet, validate_saved_reads,
+    multiple::{FailedReadPacket, packet_error_message, run_unconnected_packets},
+    validate_saved_reads,
 };
 use crate::scanner::CloseOutcome;
 use std::net::Ipv4Addr;
@@ -25,6 +26,7 @@ pub(super) fn read_object_attributes(
             },
             route: route.cloned(),
             selection: None,
+            reply_bytes: None,
         })
         .collect();
     run_saved_reads(adapter, local, reads)
@@ -137,6 +139,7 @@ pub struct SavedReadReport {
     pub class3_size: Option<Class3Size>,
     pub forward_close: Option<CloseOutcome>,
     pub packet_error: Option<EipError>,
+    pub failed_packet: Option<FailedReadPacket>,
 }
 
 impl SavedReadReport {
@@ -173,42 +176,58 @@ pub fn run_saved_reads_with_class3_size(
     mode: SavedReadMode,
     size: Class3Size,
 ) -> Result<SavedReadReport, String> {
-    let (batch, connection_route, class3_size, forward_close, packet_error) = match mode {
-        SavedReadMode::Sequential => (
-            run_saved_reads(adapter, local, reads)?,
-            None,
-            None,
-            None,
-            None,
-        ),
-        SavedReadMode::Packet => (
-            run_saved_reads_packet(adapter, local, reads)?,
-            None,
-            None,
-            None,
-            None,
-        ),
-        SavedReadMode::Connected => {
-            let connected = run_connected_sized(adapter, local, reads, size)?;
-            (
-                connected.batch,
-                connected.route,
-                Some(connected.size),
-                Some(connected.forward_close),
+    let (batch, connection_route, class3_size, forward_close, packet_error, failed_packet) =
+        match mode {
+            SavedReadMode::Sequential => (
+                run_saved_reads(adapter, local, reads)?,
                 None,
-            )
-        }
-        SavedReadMode::ConnectedPacket => {
-            let packet = run_connected_packet_sized(adapter, local, reads, size)?;
-            (
-                packet.connection.batch,
-                packet.connection.route,
-                Some(packet.connection.size),
-                Some(packet.connection.forward_close),
-                packet.packet_error,
-            )
-        }
-    };
+                None,
+                None,
+                None,
+                None,
+            ),
+            SavedReadMode::Packet => {
+                let route = mode.batch_route(&reads)?.cloned();
+                let packet = run_unconnected_packets(adapter, local, reads, route.as_ref())?;
+                let (packet_error, failed_packet) = match packet.failure {
+                    Some((_, error)) if packet.batch.results.is_empty() => {
+                        return Err(packet_error_message(route.as_ref(), &error));
+                    }
+                    Some((range, error)) => {
+                        let (error, reply_from) = match error {
+                            RoutedReadError::Target(error) => (error, "target"),
+                            RoutedReadError::Router(error) => (error, "router"),
+                            RoutedReadError::Exchange(error) => (error, "exchange"),
+                        };
+                        (Some(error), Some(FailedReadPacket::new(range, reply_from)))
+                    }
+                    None => (None, None),
+                };
+                (packet.batch, None, None, None, packet_error, failed_packet)
+            }
+            SavedReadMode::Connected => {
+                let connected = run_connected_sized(adapter, local, reads, size)?;
+                (
+                    connected.batch,
+                    connected.route,
+                    Some(connected.size),
+                    Some(connected.forward_close),
+                    None,
+                    None,
+                )
+            }
+            SavedReadMode::ConnectedPacket => {
+                let packet = run_connected_packet_sized(adapter, local, reads, size)?;
+                (
+                    packet.connection.batch,
+                    packet.connection.route,
+                    Some(packet.connection.size),
+                    Some(packet.connection.forward_close),
+                    packet.packet_error,
+                    packet.failed_packet,
+                )
+            }
+        };
     Ok(SavedReadReport {
         mode,
         batch,
@@ -216,6 +235,7 @@ pub fn run_saved_reads_with_class3_size(
         class3_size,
         forward_close,
         packet_error,
+        failed_packet,
     })
 }
 

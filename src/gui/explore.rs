@@ -101,6 +101,7 @@ pub(super) struct Explorer {
     route: String,
     name: String,
     selection: Option<Selection>,
+    reply_bytes: Option<u16>,
     read_result: Option<ReadReply>,
     attribute_list_spec: String,
     attribute_list: Option<AttributeListReport>,
@@ -160,6 +161,7 @@ impl Default for Explorer {
             route: String::new(),
             name: String::new(),
             selection: None,
+            reply_bytes: None,
             read_result: None,
             attribute_list_spec: String::new(),
             attribute_list: None,
@@ -367,6 +369,7 @@ impl Explorer {
         });
         self.name = name.into();
         self.selection = None;
+        self.reply_bytes = None;
     }
 
     fn instance_one_presets(&mut self, ui: &mut Ui, presets: &[(&str, u32, u32)]) {
@@ -664,6 +667,19 @@ impl Device {
             super::mapping::edit_selection(ui, selection);
         }
         ui.horizontal_wrapped(|ui| {
+            let mut sized = explorer.reply_bytes.is_some();
+            if ui
+                .checkbox(&mut sized, "Expected reply size for batching")
+                .on_hover_text("Full payload length in bytes. Exclude CIP headers and include any fields outside the decoded selection.")
+                .changed()
+            {
+                explorer.reply_bytes = sized.then_some(0);
+            }
+            if let Some(bytes) = &mut explorer.reply_bytes {
+                ui.add(egui::DragValue::new(bytes).suffix(" bytes"));
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(!explorer.busy(), egui::Button::new("Read"))
                 .clicked()
@@ -730,6 +746,7 @@ impl Device {
                             path,
                             route,
                             selection: explorer.selection,
+                            reply_bytes: explorer.reply_bytes,
                         };
                         if let Some(prior) = reads.iter_mut().find(|prior| prior.name == read.name)
                         {
@@ -771,6 +788,7 @@ impl Device {
                     };
                     explorer.load(path);
                     explorer.selection = None;
+                    explorer.reply_bytes = None;
                     explorer.name = format!("Instance {instance} attributes");
                 }
                 Some(instances::Action::Next(after)) => explorer.load_instances(
@@ -880,6 +898,7 @@ impl Device {
                             explorer.name.clone_from(&read.name);
                             explorer.load(read.path);
                             explorer.selection = read.selection;
+                            explorer.reply_bytes = read.reply_bytes;
                             explorer.route = read
                                 .route
                                 .as_ref()

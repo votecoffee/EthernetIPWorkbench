@@ -177,6 +177,7 @@ fn count_read(
             route: route.cloned(),
             name: name.into(),
             selection: None,
+            reply_bytes: None,
         },
         outcome,
     }
