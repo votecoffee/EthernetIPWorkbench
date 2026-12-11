@@ -418,7 +418,7 @@ The new directory contains the effective profiles, each run's CSV and capture re
 
 Use the [operations guide](docs/OPERATIONS.md) for EDS/manual setup, profile keys, mapped values, headless capture, software consumers and troubleshooting. The [development guide](docs/DEVELOPMENT.md) maps behavior to source, tests and packaging.
 
-Future repository chats start from [AGENTS.md](AGENTS.md) and the tracked [ethernetip-workbench skill](.agents/skills/ethernetip-workbench/SKILL.md). To make that skill discoverable from other workspaces, install its local entry point.
+Future repository chats start from [AGENTS.md](AGENTS.md) and the tracked [ethernetip-workbench skill](.agents/skills/ethernetip-workbench/SKILL.md). Use the [bench handoff](.agents/skills/ethernetip-bench-handoff/SKILL.md) to prepare a physical run or review its evidence, and [change verification](.agents/skills/ethernetip-change-verification/SKILL.md) to select local checks after a change. To make the main skill discoverable from other workspaces, install its local entry point.
 
 ~~~powershell
 python tools/install_skill.py
@@ -459,6 +459,8 @@ Use the [issue tracker](https://github.com/votecoffee/EthernetIPWorkbench/issues
 The hardware compatibility matrix and its per-run evidence format were inspired by Sergio Gallegos’s [hardware compatibility and test program in rust-ethernet-ip](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/docs/HARDWARE_COMPATIBILITY.md).
 
 Thanks to Sergio Gallegos and the rust-ethernet-ip contributors for the [benchmark reporting practices](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/docs/HARDWARE_COMPATIBILITY.md#performance-characterization) that informed the GUI qualification summary.
+
+Sergio Gallegos’s rust-ethernet-ip project also informed two Codex workflows. We adapted its operator handoff and evidence review for Class 1 bench qualification, and its test selection by changed surface for our Windows CLI, GUI and software interfaces. [Upstream hardware validation handoff](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/.agents/skills/hardware-validation-handoff/SKILL.md) · [Upstream code change verification](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/.agents/skills/code-change-verification/SKILL.md)
 
 ## License
 

@@ -893,6 +893,8 @@ For cyclic input, the local watchdog is the returned input interval times (4 << 
 
 ## Bench acceptance
 
+Use the [bench handoff](../.agents/skills/ethernetip-bench-handoff/SKILL.md) to record the exact setup, authorization, stop conditions and files the operator should return.
+
 When the adapter is available and the connection is authorized, use qualify with the verified private profile, a new output directory, direct or switched, and the full expected identity. It performs a 15-second baseline at 8 ms and three 60-second trials at 1 ms. Each direction is requested separately and the receipt preserves the actual intervals and timing. With a routed profile, direct or switched describes the first Ethernet segment and the report also records the CIP route. A shorter override is accepted only for loopback.
 
 The sustained physical acceptance milestone additionally requires the GUI and logger active under recorded bench conditions. Use [VERIFICATION.md](../VERIFICATION.md) for existing evidence and [ROADMAP.md](../ROADMAP.md) for outstanding work. Older physical captures and successful simulator trials do not establish acceptance for a new build.

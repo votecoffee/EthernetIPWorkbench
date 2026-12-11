@@ -21,6 +21,8 @@ ASSETS = (
     "docs/HARDWARE_COMPATIBILITY.md",
     "docs/media/logo.png", "docs/media/workbench.png", "docs/media/loopback-demo.gif",
     ".agents/skills/ethernetip-workbench/SKILL.md", "tools/install_skill.py",
+    ".agents/skills/ethernetip-bench-handoff/SKILL.md",
+    ".agents/skills/ethernetip-change-verification/SKILL.md",
     "samples/loopback.eds", "samples/loopback.toml", "samples/mapped-loopback.toml",
     "tools/loopback_adapter.py", "tools/join_capture.py", "tools/test_cli.py", "tools/benchmark.py",
     "tools/review_gui_qualification.py", "tools/test_gui_qualification.py",

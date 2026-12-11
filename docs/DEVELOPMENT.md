@@ -134,6 +134,8 @@ Depend on the `assembly-scanner` library with `default-features = false` to omit
 
 ## Build and choose checks
 
+The [change-verification skill](../.agents/skills/ethernetip-change-verification/SKILL.md) helps select checks and evidence for the changed entry points.
+
 Use Windows x64, the MSVC Rust toolchain, Visual Studio C++ Build Tools and Python 3.11 or later. Use the host's configured Cargo cache and toolchain. The examples assume those are already on PATH.
 
 ~~~powershell
