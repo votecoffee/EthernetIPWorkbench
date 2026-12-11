@@ -1105,7 +1105,13 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
     connected_packet = connected and "packet" in mode
     connected_large = connected and "large" in mode
     connected_write = connected and "write" in mode
-    connected_size = 4002 if connected_large else 511 if mode == "class3-sized" else 504
+    symmetric_size = 4002 if connected_large else 511 if mode == "class3-sized" else 504
+    request_size, reply_size = {
+        "class3-asymmetric-standard-packet": (80, 256),
+        "class3-routed-large-reply-packet": (96, 800),
+        "class3-large-request-packet": (800, 96),
+        "class3-asymmetric-reply-over-limit": (96, 32),
+    }.get(mode, (symmetric_size, symmetric_size))
     explicit_write = mode.startswith("explicit-write")
     object_readers = {
         "attribute-list": attribute_list_reply,
@@ -1192,7 +1198,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                 assert not mode.endswith("open-reject")
                 items = rr_items(request)
                 assert set(items) == {0xA1, 0xB1} and items[0xA1] == struct.pack("<I", OT_ID)
-                assert len(items[0xB1]) <= connected_size
+                assert len(items[0xB1]) <= request_size
                 requests = report.setdefault("connected_requests", [])
                 sequence, message = items[0xB1][:2], items[0xB1][2:]
                 assert sequence == struct.pack("<H", len(requests) + 1)
@@ -1208,6 +1214,8 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                         sequence = struct.pack("<H", len(requests) + 1)
                 elif connected_packet:
                     cip = multiple_service_reply(message, attrs)
+                elif message == bytes.fromhex("01 02 20 01 24 01"):
+                    cip = bytes.fromhex("81 00 00 00") + b"".join(attrs)
                 else:
                     cip = identity_attribute_reply(message, attrs)
                 if mode == "class3-routed-packet-split" and struct.unpack_from("<H", message, 6)[0] > 2:
@@ -1310,11 +1318,12 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                     else:
                         fields, flags, path_offset = "<IHIHBB", 0x4200, 36
                     ot, ot_params, to_rpi, to_params, transport, path_words = struct.unpack_from(fields, body, 22)
-                    assert ot_params == to_params == flags | connected_size
+                    assert ot_params == flags | request_size
+                    assert to_params == flags | reply_size
                     assert transport == 0xA3 and path_words == len(path) // 2
                     assert body[path_offset:] == path and to and serial and origin
                     report.update(open_path_hex=body[path_offset:].hex(), open_service=service,
-                                  class3_size=connected_size)
+                                  class3_size=request_size, class3_reply_size=reply_size)
                     reply = struct.pack("<IIHHIIIBB", OT_ID, to, serial, vendor, origin, ot, to_rpi, 0, 0)
                     if mode in ("class3-routed-open-reject", "class3-write-open-reject"):
                         response = rr_reply(bytes.fromhex("D4 00 01 01 11 03"))
@@ -1604,6 +1613,8 @@ def main():
         "class3-routed", "class3-routed-extended-port", "class3-routed-open-reject",
         "class3-routed-packet", "class3-routed-packet-unsupported", "class3-routed-packet-second-reject", "class3-routed-packet-split",
         "class3-sized", "class3-large-packet", "class3-routed-large-packet", "class3-large-open-reject",
+        "class3-asymmetric-standard-packet", "class3-routed-large-reply-packet", "class3-large-request-packet",
+        "class3-asymmetric-reply-over-limit",
         "class3-write", "class3-routed-large-write", "class3-write-open-reject",
         "class3-write-close-reject", "class3-write-bad-sequence", "class3-write-gui",
         "class3-write-gui-unconfirmed",

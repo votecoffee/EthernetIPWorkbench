@@ -16,7 +16,7 @@ use std::{fmt, net::Ipv4Addr, ops::RangeInclusive};
 const MESSAGE_ROUTER: [u8; 4] = [0x20, 2, 0x24, 1];
 const RPI_US: u32 = 2_000_000;
 
-/// Requested symmetric Class 3 connection size, including the two-byte sequence.
+/// Requested Class 3 size in one direction, including the two-byte sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "u16", into = "u16")]
 pub struct Class3Size(u16);
@@ -36,8 +36,12 @@ impl Class3Size {
         *self == Self::default()
     }
 
+    pub(super) fn cip_payload_limit(self) -> usize {
+        usize::from(self.0) - 2
+    }
+
     pub(super) fn check_request(self, bytes: usize, kind: &str) -> std::result::Result<(), String> {
-        let limit = usize::from(self.0) - 2;
+        let limit = self.cip_payload_limit();
         if bytes > limit {
             return Err(format!(
                 "Class 3 {kind} needs {bytes} CIP bytes. The limit is {limit} bytes."
@@ -75,10 +79,33 @@ impl From<Class3Size> for u16 {
     }
 }
 
+/// Requested sizes for each direction of a Class 3 connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Class3ConnectionSizes {
+    pub request: Class3Size,
+    pub reply: Class3Size,
+}
+
+impl Class3ConnectionSizes {
+    pub fn uses_large_forward_open(self) -> bool {
+        self.request.uses_large_forward_open() || self.reply.uses_large_forward_open()
+    }
+}
+
+impl From<Class3Size> for Class3ConnectionSizes {
+    fn from(size: Class3Size) -> Self {
+        Self {
+            request: size,
+            reply: size,
+        }
+    }
+}
+
 pub struct ConnectedReadBatch {
     pub batch: SavedReadBatch,
     pub route: Option<Route>,
     pub size: Class3Size,
+    pub reply_size: Class3Size,
     pub forward_close: CloseOutcome,
 }
 
@@ -96,21 +123,23 @@ pub fn run_saved_reads_connected(
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
 ) -> std::result::Result<ConnectedReadBatch, String> {
-    run_connected_sized(adapter, local, reads, Class3Size::default())
+    run_connected_sized(adapter, local, reads, Class3Size::default().into())
 }
 
 pub(super) fn run_connected_sized(
     adapter: Ipv4Addr,
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
-    size: Class3Size,
+    sizes: Class3ConnectionSizes,
 ) -> std::result::Result<ConnectedReadBatch, String> {
     let route = connection_route(&reads)?;
     for request in &reads {
-        size.check_request(read_message(request.path).len(), "read")?;
+        sizes
+            .request
+            .check_request(read_message(request.path).len(), "read")?;
     }
     let (results, forward_close) =
-        with_connection(adapter, local, route.as_ref(), size, |connection| {
+        with_connection(adapter, local, route.as_ref(), sizes, |connection| {
             run_ordered(reads, |request| {
                 let cip = read_message(request.path);
                 connection.request(&cip).map_err(|error| match error {
@@ -127,7 +156,8 @@ pub(super) fn run_connected_sized(
             results,
         },
         route,
-        size,
+        size: sizes.request,
+        reply_size: sizes.reply,
         forward_close,
     })
 }
@@ -139,23 +169,23 @@ pub fn run_saved_reads_connected_packet(
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
 ) -> std::result::Result<ConnectedPacketBatch, String> {
-    run_connected_packet_sized(adapter, local, reads, Class3Size::default(), false)
+    run_connected_packet_sized(adapter, local, reads, Class3Size::default().into(), false)
 }
 
 pub(super) fn run_connected_packet_sized(
     adapter: Ipv4Addr,
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
-    size: Class3Size,
+    sizes: Class3ConnectionSizes,
     split_on_size_rejection: bool,
 ) -> std::result::Result<ConnectedPacketBatch, String> {
-    let sizes = SavedReadSizes {
-        class3: size,
+    let budgets = SavedReadSizes {
+        class3: sizes.request,
         ..Default::default()
     };
-    let plan = PacketReads::plan(&reads, SavedReadMode::ConnectedPacket, sizes)?;
+    let plan = PacketReads::plan(&reads, SavedReadMode::ConnectedPacket, budgets, sizes.reply)?;
     let route = plan.plan.route.as_ref();
-    let (execution, forward_close) = with_connection(adapter, local, route, size, |connection| {
+    let (execution, forward_close) = with_connection(adapter, local, route, sizes, |connection| {
         plan.execute(
             reads,
             split_on_size_rejection,
@@ -188,7 +218,8 @@ pub(super) fn run_connected_packet_sized(
                 results: execution.results,
             },
             route: plan.plan.route,
-            size,
+            size: sizes.request,
+            reply_size: sizes.reply,
             forward_close,
         },
         packet_error,
@@ -233,7 +264,7 @@ pub(super) fn with_connection<T>(
     adapter: Ipv4Addr,
     local: Ipv4Addr,
     route: Option<&Route>,
-    size: Class3Size,
+    sizes: impl Into<Class3ConnectionSizes>,
     run: impl FnOnce(&mut Class3<'_>) -> T,
 ) -> std::result::Result<(T, CloseOutcome), Class3OpenError> {
     if !is_unicast(adapter) || !is_unicast(local) {
@@ -242,9 +273,10 @@ pub(super) fn with_connection<T>(
             .into());
     }
 
-    let open = open_request(route, size).map_err(|error| error.to_string())?;
+    let sizes = sizes.into();
+    let open = open_request(route, sizes).map_err(|error| error.to_string())?;
     let mut session = Session::open(adapter, local).map_err(|error| error.to_string())?;
-    let (service, request, name) = if size.uses_large_forward_open() {
+    let (service, request, name) = if sizes.uses_large_forward_open() {
         (0x5b, encode_large_open(&open), "Large Forward_Open")
     } else {
         (0x54, open.encode(), "Forward_Open")
@@ -277,7 +309,7 @@ pub(super) fn with_connection<T>(
     let result = run(&mut Class3 {
         session: &mut session,
         open: reply,
-        size,
+        reply_size: sizes.reply,
         sequence: 0,
     });
     let forward_close = CloseOutcome::from_result(forward_close(&mut session, &close));
@@ -295,11 +327,11 @@ pub(super) fn connection_path(route: Option<&Route>) -> std::result::Result<Vec<
     Ok(path)
 }
 
-fn open_request(route: Option<&Route>, size: Class3Size) -> Result<ForwardOpenRequest> {
+fn open_request(route: Option<&Route>, sizes: Class3ConnectionSizes) -> Result<ForwardOpenRequest> {
     let connection_path = connection_path(route).map_err(protocol)?;
     let mut ids = [0; 10];
     getrandom::fill(&mut ids).map_err(|error| protocol(error.to_string()))?;
-    let params = NetworkConnectionParameters {
+    let params = |size: Class3Size| NetworkConnectionParameters {
         redundant_owner: false,
         connection_type: 2,
         priority: 0,
@@ -316,9 +348,9 @@ fn open_request(route: Option<&Route>, size: Class3Size) -> Result<ForwardOpenRe
         originator_serial: le32(&ids, 6).max(1),
         connection_timeout_mult: 3,
         o_to_t_rpi_us: RPI_US,
-        o_to_t_params: params,
+        o_to_t_params: params(sizes.request),
         t_to_o_rpi_us: RPI_US,
-        t_to_o_params: params,
+        t_to_o_params: params(sizes.reply),
         transport_type: 0xa3,
         connection_path,
     })
@@ -340,7 +372,7 @@ fn decode_open(body: &[u8], open: &ForwardOpenRequest) -> Result<ForwardOpenResp
 pub(super) struct Class3<'a> {
     session: &'a mut Session,
     open: ForwardOpenResponse,
-    size: Class3Size,
+    reply_size: Class3Size,
     sequence: u16,
 }
 
@@ -365,7 +397,7 @@ impl Class3<'_> {
             &envelope,
             self.open.t_to_o_connection_id,
             self.sequence,
-            self.size,
+            self.reply_size,
         )?)
     }
 }

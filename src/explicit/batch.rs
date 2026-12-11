@@ -1,6 +1,8 @@
 use super::{
     Class3Size, EipError, ReadPath, Reader, Route, RoutedReadError, SavedRead,
-    connected::{ConnectedReadBatch, run_connected_packet_sized, run_connected_sized},
+    connected::{
+        Class3ConnectionSizes, ConnectedReadBatch, run_connected_packet_sized, run_connected_sized,
+    },
     multiple::{
         FailedReadPacket, ReadPacketExchange, SavedReadOptions, SavedReadSizes,
         UnconnectedPacketLimit, packet_error_message, run_unconnected_packets,
@@ -139,8 +141,10 @@ pub struct SavedReadReport {
     pub batch: SavedReadBatch,
     /// Path used by a routed Class 3 connection.
     pub connection_route: Option<Route>,
-    /// Requested symmetric size when the batch used Class 3.
+    /// Requested originator-to-target size when the batch used Class 3.
     pub class3_size: Option<Class3Size>,
+    /// Requested target-to-originator size when the batch used Class 3.
+    pub class3_reply_size: Option<Class3Size>,
     pub unconnected_packet_limit: Option<UnconnectedPacketLimit>,
     pub forward_close: Option<CloseOutcome>,
     pub packet_error: Option<EipError>,
@@ -155,6 +159,7 @@ impl SavedReadReport {
             batch,
             connection_route: None,
             class3_size: None,
+            class3_reply_size: None,
             unconnected_packet_limit: None,
             forward_close: None,
             packet_error: None,
@@ -167,6 +172,7 @@ impl SavedReadReport {
         Self {
             connection_route: connected.route,
             class3_size: Some(connected.size),
+            class3_reply_size: Some(connected.reply_size),
             forward_close: Some(connected.forward_close),
             ..Self::new(mode, connected.batch)
         }
@@ -245,7 +251,23 @@ pub fn run_saved_reads_with_options(
     mode: SavedReadMode,
     options: SavedReadOptions,
 ) -> Result<SavedReadReport, String> {
+    run_saved_reads_with_reply_size(adapter, local, reads, mode, options, options.sizes.class3)
+}
+
+/// Run saved reads with a separate Class 3 reply capacity.
+pub fn run_saved_reads_with_reply_size(
+    adapter: Ipv4Addr,
+    local: Ipv4Addr,
+    reads: Vec<SavedRead>,
+    mode: SavedReadMode,
+    options: SavedReadOptions,
+    class3_reply_size: Class3Size,
+) -> Result<SavedReadReport, String> {
     let sizes = options.sizes;
+    let class3 = Class3ConnectionSizes {
+        request: sizes.class3,
+        reply: class3_reply_size,
+    };
     let report = match mode {
         SavedReadMode::Sequential => {
             SavedReadReport::new(mode, run_saved_reads(adapter, local, reads)?)
@@ -280,16 +302,15 @@ pub fn run_saved_reads_with_options(
                 ..SavedReadReport::new(mode, packet.batch)
             }
         }
-        SavedReadMode::Connected => SavedReadReport::connected(
-            mode,
-            run_connected_sized(adapter, local, reads, sizes.class3)?,
-        ),
+        SavedReadMode::Connected => {
+            SavedReadReport::connected(mode, run_connected_sized(adapter, local, reads, class3)?)
+        }
         SavedReadMode::ConnectedPacket => {
             let packet = run_connected_packet_sized(
                 adapter,
                 local,
                 reads,
-                sizes.class3,
+                class3,
                 options.split_on_size_rejection,
             )?;
             SavedReadReport {

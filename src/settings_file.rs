@@ -27,6 +27,8 @@ pub struct Preferences {
     pub integration: integration::Options,
     #[serde(skip_serializing_if = "Class3Size::is_default")]
     pub cip_class3_size: Class3Size,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cip_class3_reply_size: Option<Class3Size>,
     #[serde(skip_serializing_if = "UnconnectedPacketLimit::is_default")]
     pub cip_unconnected_packet_limit: UnconnectedPacketLimit,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -47,6 +49,7 @@ impl Default for Preferences {
             auto_reconnect: false,
             integration: integration::Options::default(),
             cip_class3_size: Class3Size::default(),
+            cip_class3_reply_size: None,
             cip_unconnected_packet_limit: UnconnectedPacketLimit::default(),
             cip_split_on_size_rejection: false,
             cip_reads: Vec::new(),
@@ -55,6 +58,10 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub fn class3_reply_size_for_reads(&self) -> Class3Size {
+        self.cip_class3_reply_size.unwrap_or(self.cip_class3_size)
+    }
+
     pub fn saved_read_sizes(&self) -> SavedReadSizes {
         SavedReadSizes {
             class3: self.cip_class3_size,

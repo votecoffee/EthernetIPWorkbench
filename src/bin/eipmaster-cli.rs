@@ -573,8 +573,9 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             let (settings, app) = settings_file::load_profile(Path::new(profile))?;
             let app = app.unwrap_or_default();
             let sizes = app.saved_read_sizes();
+            let reply_size = app.class3_reply_size_for_reads();
             if preview {
-                return reads::show_packet_plan(&app.cip_reads, mode, sizes);
+                return reads::show_packet_plan(&app.cip_reads, mode, sizes, reply_size);
             }
             let mut options = app.saved_read_options();
             options.split_on_size_rejection |= split;
@@ -584,6 +585,7 @@ fn run(args: &[OsString]) -> Result<bool, String> {
                 app.cip_reads,
                 mode,
                 options,
+                reply_size,
             )
         }
         [command, path] if command == "eds" => {

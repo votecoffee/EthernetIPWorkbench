@@ -185,7 +185,7 @@ Set **Unconnected CIP packet limit** in Explore or `[app].cip_unconnected_packet
 
 Add `--connected` to run saved reads on one Class 3 connection and report its Forward_Close outcome. Leave all routes unset for a direct connection, or set the same route on every saved read and enter the first bridge's IP in **Device**. [Connected read mode](docs/OPERATIONS.md#run-class-3-connected-reads)
 
-In a Class 3 mode, **Class 3 connection size** defaults to 504 bytes per direction. Set a larger supported size in Explore or through `[app].cip_class3_size` for CLI profiles. Sizes above 511 bytes use Large Forward_Open. [Class 3 connection size](docs/OPERATIONS.md#choose-a-class-3-connection-size)
+Class 3 saved reads default to 504 bytes per direction. In Explore, set **Class 3 request size** and optionally enable **Use separate Class 3 reply size**. The CLI uses the same profile settings. Either direction above 511 bytes selects Large Forward_Open. [Class 3 connection sizing](docs/OPERATIONS.md#choose-a-class-3-connection-size)
 
 Enable **Split on CIP packet size rejection** in either packet mode, or pass `--split-on-size-rejection` with `--multiple-service-packet`, to retry explicitly size-rejected groups in smaller packets. [Size-rejection recovery](docs/OPERATIONS.md#split-a-packet-after-a-cip-size-rejection)
 

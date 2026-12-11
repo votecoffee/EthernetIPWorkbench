@@ -663,6 +663,8 @@ The Windows localhost fixtures accepted a 511-byte standard request and 4,002-by
 
 The independent OpENer 2.3 software target accepted the 4,002-byte Large Forward_Open and confirmed Forward_Close after two Identity Object reads. The larger packets and routed paths were exercised with the localhost fixture. Physical size limits still need verification on the intended target and bridges.
 
+The Windows localhost fixture verified request/reply sizes of 80/256 with standard Forward_Open, 96/800 with a three-hop Large Forward_Open, and 800/96 with a direct Large Forward_Open. The offline planner split batches on both request and reply budgets. The routed fixture returned a reply larger than the request capacity and the scanner accepted it. A separate sequential test exceeded the 32-byte reply capacity, kept the first result, skipped the next request and confirmed Forward_Close. Headless Explore displayed and exported both sizes, and a named profile restored the reply override. Physical interoperability for directional sizes remains to be verified.
+
 ## CIP class inspection
 
 The Windows localhost fixture verified seven ordered Get_Attribute_Single requests at instance zero on one registered TCP session. Direct and routed runs decoded UINT fields and optional ID lists. The routed result kept target status `0x14` with extended word `0x0302`, and a separate router rejection retained `0x0311`. A short list kept its raw bytes and reported a decode error. A headless Explore check showed the routed class results, expanded the raw reply, and preserved the saved requests.

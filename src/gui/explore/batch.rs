@@ -1,7 +1,7 @@
 use super::*;
 use assembly_scanner::explicit::{
-    ReadPacketExchange, SavedReadOutcome, SavedReadPacketPlan, SavedReadResult,
-    UnconnectedPacketLimit, plan_saved_read_packets_with_sizes,
+    Class3ConnectionSizes, ReadPacketExchange, SavedReadOutcome, SavedReadPacketPlan,
+    SavedReadResult, UnconnectedPacketLimit, plan_saved_read_packets_with_reply_size,
 };
 use assembly_scanner::settings_file::Preferences;
 
@@ -37,29 +37,28 @@ pub(super) fn controls(
                 });
         });
     });
-    let class3_size = &mut preferences.cip_class3_size;
     if matches!(
         mode,
         SavedReadMode::Connected | SavedReadMode::ConnectedPacket
     ) {
         ui.add_enabled_ui(ready, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Class 3 connection size");
-                let mut bytes = class3_size.bytes();
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut bytes)
-                            .range(Class3Size::RANGE)
-                            .suffix(" bytes"),
-                    )
-                    .on_hover_text("Includes the two-byte sequence in each direction.")
-                    .changed()
-                    && let Ok(size) = Class3Size::try_from(bytes)
-                {
-                    *class3_size = size;
-                }
-                ui.small(class3_open_name(*class3_size));
+                edit_class3_size(ui, "Class 3 request size", &mut preferences.cip_class3_size);
+                let request = preferences.cip_class3_size;
+                let reply = preferences.class3_reply_size_for_reads();
+                ui.small(class3_open_name(request, reply));
             });
+            let mut separate_reply = preferences.cip_class3_reply_size.is_some();
+            if ui
+                .checkbox(&mut separate_reply, "Use separate Class 3 reply size")
+                .changed()
+            {
+                preferences.cip_class3_reply_size =
+                    separate_reply.then_some(preferences.cip_class3_size);
+            }
+            if let Some(reply_size) = &mut preferences.cip_class3_reply_size {
+                ui.horizontal_wrapped(|ui| edit_class3_size(ui, "Class 3 reply size", reply_size));
+            }
         });
     }
     if *mode == SavedReadMode::Packet {
@@ -89,7 +88,14 @@ pub(super) fn controls(
     let preview = (!reads.is_empty()
         && route_error.is_none()
         && matches!(mode, SavedReadMode::Packet | SavedReadMode::ConnectedPacket))
-    .then(|| plan_saved_read_packets_with_sizes(reads, *mode, preferences.saved_read_sizes()));
+    .then(|| {
+        plan_saved_read_packets_with_reply_size(
+            reads,
+            *mode,
+            preferences.saved_read_sizes(),
+            preferences.class3_reply_size_for_reads(),
+        )
+    });
     let run = ui
         .add_enabled(
             ready
@@ -161,8 +167,25 @@ fn show_packet_plan(ui: &mut Ui, plan: &SavedReadPacketPlan) {
     });
 }
 
-fn class3_open_name(size: Class3Size) -> &'static str {
-    if size.uses_large_forward_open() {
+fn edit_class3_size(ui: &mut Ui, label: &str, size: &mut Class3Size) {
+    ui.label(label);
+    let mut bytes = size.bytes();
+    if ui
+        .add(
+            egui::DragValue::new(&mut bytes)
+                .range(Class3Size::RANGE)
+                .suffix(" bytes"),
+        )
+        .on_hover_text("Includes the two-byte Class 3 sequence.")
+        .changed()
+        && let Ok(updated) = Class3Size::try_from(bytes)
+    {
+        *size = updated;
+    }
+}
+
+fn class3_open_name(request: Class3Size, reply: Class3Size) -> &'static str {
+    if (Class3ConnectionSizes { request, reply }).uses_large_forward_open() {
         "Large Forward_Open"
     } else {
         "Forward_Open"
@@ -186,12 +209,18 @@ pub(super) fn show(
         if let Some(route) = &report.connection_route {
             ui.small(format!("Connection route · {route}"));
         }
-        if let Some(size) = report.class3_size {
-            ui.small(format!(
-                "{} · {} bytes requested",
-                class3_open_name(size),
-                size.bytes()
-            ));
+        if let Some(request) = report.class3_size {
+            let reply = report.class3_reply_size.unwrap_or(request);
+            let service = class3_open_name(request, reply);
+            if request == reply {
+                ui.small(format!("{service} · {} bytes requested", request.bytes()));
+            } else {
+                ui.small(format!(
+                    "{service} · request {} bytes · reply {} bytes",
+                    request.bytes(),
+                    reply.bytes()
+                ));
+            }
         }
         if let Some(limit) = report.unconnected_packet_limit {
             ui.small(format!(

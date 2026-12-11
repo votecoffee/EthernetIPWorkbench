@@ -1870,6 +1870,67 @@ def check_size_rejection_splits(exe, root, source):
     assert len(peer["explicit_requests"]) == 1
     print("Size-rejection recovery preserved read order, CIP rejections, size measurements and Class 3 close.")
 
+
+def check_directional_class3_sizes(exe, root, source):
+    route = "1/2/2/192.0.2.100/1/0"
+    flags = ("--connected", "--multiple-service-packet")
+    for mode, request, reply, via, attribute, hint, groups in (
+        ("class3-asymmetric-standard-packet", 80, 256, None, 6, 4, [7, 4]),
+        ("class3-routed-large-reply-packet", 96, 800, route, 7, 23, [8, 4]),
+        ("class3-large-request-packet", 800, 96, None, 7, 17, [3, 3, 1]),
+    ):
+        profile = root / f"{mode}.toml"
+        via_field = f'route = "{via}"\n' if via else ""
+        preferences = f"\n[app]\ncip_class3_size = {request}\ncip_class3_reply_size = {reply}\n"
+        profile.write_text(source + preferences + "".join(
+            f'\n[[app.cip_reads]]\nname = "Read {i}"\n{via_field}reply_bytes = {hint}\n'
+            f'path = {{ class = 1, instance = 1, attribute = {attribute} }}\n'
+            for i in range(sum(groups))
+        ), encoding="utf-8")
+        command = [exe, "read-saved-all", profile, *flags]
+        preview = subprocess.run([*command, "--plan"], capture_output=True, text=True,
+                                 timeout=4, creationflags=NO_WINDOW, check=True)
+        plan = json.loads(preview.stdout)
+        assert (plan["class3_size"], plan["class3_reply_size"]) == (request, reply)
+        assert (plan["request_limit_bytes"], plan["reply_limit_bytes"]) == (request - 2, reply - 2)
+        assert [packet["read_count"] for packet in plan["packets"]] == groups
+        result, peer = with_adapter(root, mode, command, mode)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        report = json.loads(result.stdout)
+        assert (report["class3_size"], report["class3_reply_size"]) == (request, reply)
+        assert report["large_forward_open"] == (max(request, reply) > 511)
+        assert report["forward_close"] == {"outcome": "confirmed"}
+        assert (peer["class3_size"], peer["class3_reply_size"]) == (request, reply)
+        assert peer["open_service"] == (0x5B if max(request, reply) > 511 else 0x54)
+        assert peer["registrations"] == 1 and peer["unregistered"]
+        if via:
+            assert peer["open_path_hex"] == peer["close_path_hex"] == "0102120b3139322e302e322e31303000010020022401"
+        assert [row["name"] for row in report["results"]] == [f"Read {i}" for i in range(sum(groups))]
+        assert report["packet_exchanges"] == [
+            {**packet, "reply_bytes": connected_bytes - 2, "decoded": True}
+            for packet, connected_bytes in zip(plan["packets"], peer["connected_reply_sizes"], strict=True)
+        ]
+        if mode == "class3-routed-large-reply-packet":
+            assert max(peer["connected_reply_sizes"]) > request
+
+    profile = root / "class3-reply-over-limit.toml"
+    profile.write_text(source + '\n[app]\ncip_class3_size = 96\ncip_class3_reply_size = 32\n'
+                       '\n[[app.cip_reads]]\nname = "Serial"\npath = {class = 1, instance = 1, attribute = 6}\n'
+                       '\n[[app.cip_reads]]\nname = "Identity"\npath = {class = 1, instance = 1}\n'
+                       '\n[[app.cip_reads]]\nname = "Unsent"\npath = {class = 1, instance = 1, attribute = 1}\n',
+                       encoding="utf-8")
+    result, peer = with_adapter(root, "class3-reply-over-limit",
+                                [exe, "read-saved-all", profile, "--connected"],
+                                "class3-asymmetric-reply-over-limit")
+    report = json.loads(result.stdout)
+    assert result.returncode == 1 and [row["status"] for row in report["results"]] == [
+        "success", "exchange_failed", "not_attempted",
+    ]
+    assert "beyond the requested 32 bytes" in report["results"][1]["error"]
+    assert report["forward_close"] == {"outcome": "confirmed"} and peer["open_service"] == 0x54
+    assert len(peer["connected_requests"]) == 2 and peer["connected_reply_sizes"][1] > 32
+    print("Directional Class 3 sizes verified on standard, Large, routed, and oversized-reply fixtures.")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
@@ -2337,6 +2398,7 @@ def main():
 
     check_split_packets(exe, root, source)
     check_size_rejection_splits(exe, root, source)
+    check_directional_class3_sizes(exe, root, source)
 
     for label, route in (("direct", None), ("routed", multi_hop)):
         large = root / f"class3-large-{label}.toml"

@@ -567,16 +567,19 @@ The JSON includes `forward_close` separately from the read results and includes 
 
 #### Choose a Class 3 connection size
 
-Select a Class 3 read mode in **Explore → Saved reads** and edit **Class 3 connection size**. The profile saves the size, and the CLI reads the same preference when run with `--connected`. To set it by hand, add the key to the existing `[app]` table or create the table if needed.
+Select a Class 3 read mode in **Explore → Saved reads** and edit **Class 3 request size**. Enable **Use separate Class 3 reply size** to set a different capacity for replies. The reply uses the request size by default. The CLI uses these profile settings with `--connected`. To edit the profile directly, add the keys under the existing `[app]` table or create the table if needed.
 
 ~~~toml
 [app]
-cip_class3_size = 4002
+cip_class3_size = 96
+cip_class3_reply_size = 800
 ~~~
 
-The Workbench accepts 8–4,002 bytes and uses Large Forward_Open (0x5B) for values above 511. Choose a size supported by the target and every bridge in the path. The two-byte sequence counts toward the requested size. A rejected open shows the service and CIP status words. Some devices return a supported size in an additional status word. [Rockwell Large Forward_Open limits and status words](https://www.rockwellautomation.com/en-fi/docs/rslinx-classic/4-60/rslinx-classic-help-ditamap/software-development-kit/introducing-rslinx-classic-sdk/api-function-reference/cip-communications/understanding-cip-communication/dtl_cip_large_conn_open-rtn-value.html)
+Each direction accepts 8–4,002 bytes, including the two-byte sequence. If either direction exceeds 511 bytes, the Workbench uses Large Forward_Open (0x5B) for both fields. Choose sizes supported by the target and every bridge in the path. [Forward_Open network connection parameters](https://www.hilscher.com/fileadmin/cms_upload/en-US/Resources/pdf/EtherNetIP_Adapter_Protocol_API_20_EN.pdf#page=30)
 
-The Class 3 JSON fields `class3_size` and `large_forward_open` record the requested size and service used. This setting applies to saved reads over Class 3. Cyclic I/O has its own connection sizes and Forward_Open setting.
+A rejected open shows the service and CIP status words. Some devices return a supported size in an additional status word. [Rockwell Large Forward_Open limits and status words](https://www.rockwellautomation.com/en-fi/docs/rslinx-classic/4-60/rslinx-classic-help-ditamap/software-development-kit/introducing-rslinx-classic-sdk/api-function-reference/cip-communications/understanding-cip-communication/dtl_cip_large_conn_open-rtn-value.html)
+
+The Class 3 report records the O→T request size as `class3_size` and includes `class3_reply_size` when the T→O reply size differs. The report also records `large_forward_open`. These two profile sizes apply to saved reads. Reviewed Class 3 writes use a single size for both directions. Cyclic I/O has its own connection sizes and Forward_Open setting.
 
 #### Combine reads on a Class 3 connection
 
@@ -584,7 +587,7 @@ The Class 3 JSON fields `class3_size` and `large_forward_open` record the reques
 .\target\release\eipmaster-cli.exe read-saved-all .local\device.toml --connected --multiple-service-packet
 ~~~
 
-The target must support Multiple Service Packet on its Class 3 connection. Both flags can appear in either order. The command groups reads into as many packets as needed on one direct or shared-route Class 3 connection. The default size leaves 502 bytes for a CIP request or reply. Deduct two bytes from a custom size to get the usable CIP limit. If a single read cannot fit, preflight rejects the batch before Forward_Open. Incoming replies must fit the requested connection size. [Rockwell CIP Multiple Service Packet format](https://literature.rockwellautomation.com/idc/groups/literature/documents/pm/1756-pm020_-en-p.pdf)
+The target must support Multiple Service Packet on its Class 3 connection. Both flags can appear in either order. The command groups reads into as many packets as needed on one direct or shared-route Class 3 connection. The default size leaves 502 bytes for a CIP request or reply. The planner takes two bytes off each direction’s size for the connection sequence and checks encoded requests and estimated replies against their respective limits. If a single read cannot fit, preflight rejects the batch before Forward_Open. Incoming replies must fit the T→O reply size. [Rockwell CIP Multiple Service Packet format](https://literature.rockwellautomation.com/idc/groups/literature/documents/pm/1756-pm020_-en-p.pdf)
 
 Valid embedded replies and rejections appear in `results` in profile order. A whole-packet rejection or invalid reply stops the batch, retaining earlier results and the `packet_error`, `failed_packet`, and `forward_close` fields. Exit code 0 requires successful reads and a confirmed close.
 

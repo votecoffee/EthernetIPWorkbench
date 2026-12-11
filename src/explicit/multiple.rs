@@ -113,6 +113,8 @@ pub struct SavedReadPacketPlan {
     pub mode: SavedReadMode,
     pub route: Option<Route>,
     pub class3_size: Option<Class3Size>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub class3_reply_size: Option<Class3Size>,
     pub request_limit_bytes: usize,
     pub reply_limit_bytes: usize,
     pub route_request_overhead_bytes: usize,
@@ -198,7 +200,17 @@ pub fn plan_saved_read_packets_with_sizes(
     mode: SavedReadMode,
     sizes: SavedReadSizes,
 ) -> std::result::Result<SavedReadPacketPlan, String> {
-    PacketReads::plan(reads, mode, sizes).map(|batch| batch.plan)
+    plan_saved_read_packets_with_reply_size(reads, mode, sizes, sizes.class3)
+}
+
+/// Plan packets using a separate Class 3 reply capacity.
+pub fn plan_saved_read_packets_with_reply_size(
+    reads: &[SavedRead],
+    mode: SavedReadMode,
+    sizes: SavedReadSizes,
+    class3_reply_size: Class3Size,
+) -> std::result::Result<SavedReadPacketPlan, String> {
+    PacketReads::plan(reads, mode, sizes, class3_reply_size).map(|batch| batch.plan)
 }
 
 pub(super) struct PacketReads {
@@ -211,14 +223,16 @@ impl PacketReads {
         reads: &[SavedRead],
         mode: SavedReadMode,
         sizes: SavedReadSizes,
+        class3_reply_size: Class3Size,
     ) -> std::result::Result<Self, String> {
         if reads.is_empty() {
             return Err("The profile has no saved CIP reads".into());
         }
         validate_saved_reads(reads)?;
         let route = mode.batch_route(reads)?.cloned();
-        let (limit, route_overhead, class3_size) = match mode {
+        let (request_limit, reply_limit, route_overhead, class3_size) = match mode {
             SavedReadMode::Packet => (
+                usize::from(sizes.unconnected.bytes()),
                 usize::from(sizes.unconnected.bytes()),
                 // Encoded read paths and the packet offset table are word-aligned.
                 route.as_ref().map_or(0, |route| route.wrap(&[]).len()),
@@ -226,7 +240,12 @@ impl PacketReads {
             ),
             SavedReadMode::ConnectedPacket => {
                 connection_path(route.as_ref())?;
-                (usize::from(sizes.class3.bytes()) - 2, 0, Some(sizes.class3))
+                (
+                    sizes.class3.cip_payload_limit(),
+                    class3_reply_size.cip_payload_limit(),
+                    0,
+                    Some(sizes.class3),
+                )
             }
             _ => return Err("Packet planning requires Multiple Service Packet mode".into()),
         };
@@ -236,22 +255,24 @@ impl PacketReads {
         let mut packet = ReadPacketEstimate::new(0, route_overhead);
         for (index, (read, request)) in reads.iter().zip(&requests).enumerate() {
             let candidate = packet.with_read(request, read);
-            if candidate.request_bytes > limit || candidate.estimated_reply_bytes > limit {
+            if candidate.request_bytes > request_limit
+                || candidate.estimated_reply_bytes > reply_limit
+            {
                 if packet.read_count > 0 {
                     packets.push(packet);
                 }
                 packet = ReadPacketEstimate::new(index, route_overhead).with_read(request, read);
                 let request_bytes = packet.request_bytes;
                 let reply_bytes = packet.estimated_reply_bytes;
-                if request_bytes > limit {
+                if request_bytes > request_limit {
                     return Err(format!(
-                        "Saved read {:?} needs {request_bytes} CIP request bytes in one packet. The limit is {limit} bytes.",
+                        "Saved read {:?} needs {request_bytes} CIP request bytes in one packet. The limit is {request_limit} bytes.",
                         read.name
                     ));
                 }
-                if reply_bytes > limit {
+                if reply_bytes > reply_limit {
                     return Err(format!(
-                        "Saved read {:?} needs {reply_bytes} estimated CIP reply bytes in one packet. The limit is {limit} bytes.",
+                        "Saved read {:?} needs {reply_bytes} estimated CIP reply bytes in one packet. The limit is {reply_limit} bytes.",
                         read.name
                     ));
                 }
@@ -266,8 +287,11 @@ impl PacketReads {
                 mode,
                 route,
                 class3_size,
-                request_limit_bytes: limit,
-                reply_limit_bytes: limit,
+                class3_reply_size: class3_size
+                    .filter(|request| *request != class3_reply_size)
+                    .map(|_| class3_reply_size),
+                request_limit_bytes: request_limit,
+                reply_limit_bytes: reply_limit,
                 route_request_overhead_bytes: route_overhead,
                 packets,
             },
@@ -388,7 +412,12 @@ pub(super) fn run_unconnected_packets(
     reads: Vec<SavedRead>,
     options: SavedReadOptions,
 ) -> std::result::Result<UnconnectedPacketBatch, String> {
-    let plan = PacketReads::plan(&reads, SavedReadMode::Packet, options.sizes)?;
+    let plan = PacketReads::plan(
+        &reads,
+        SavedReadMode::Packet,
+        options.sizes,
+        options.sizes.class3,
+    )?;
     let route = plan.plan.route.as_ref();
     let mut reader = Reader::connect(adapter, local).map_err(|error| error.to_string())?;
     let execution = plan.execute(

@@ -1,7 +1,8 @@
 use assembly_scanner::{
     explicit::{
-        ReadPath, Reader, Route, SavedRead, SavedReadMode, SavedReadOptions, SavedReadSizes,
-        plan_saved_read_packets_with_sizes, read_reply_document, run_saved_reads_with_options,
+        Class3Size, ReadPath, Reader, Route, SavedRead, SavedReadMode, SavedReadOptions,
+        SavedReadSizes, plan_saved_read_packets_with_reply_size, read_reply_document,
+        run_saved_reads_with_reply_size,
     },
     model::Selection,
 };
@@ -30,8 +31,9 @@ pub(super) fn show_packet_plan(
     reads: &[SavedRead],
     mode: SavedReadMode,
     sizes: SavedReadSizes,
+    reply_size: Class3Size,
 ) -> Result<bool, String> {
-    let plan = plan_saved_read_packets_with_sizes(reads, mode, sizes)?;
+    let plan = plan_saved_read_packets_with_reply_size(reads, mode, sizes, reply_size)?;
     println!(
         "{}",
         serde_json::to_string_pretty(&plan).map_err(|error| error.to_string())?
@@ -45,8 +47,9 @@ pub(super) fn all(
     reads: Vec<SavedRead>,
     mode: SavedReadMode,
     options: SavedReadOptions,
+    reply_size: Class3Size,
 ) -> Result<bool, String> {
-    let report = run_saved_reads_with_options(adapter, local, reads, mode, options)?;
+    let report = run_saved_reads_with_reply_size(adapter, local, reads, mode, options, reply_size)?;
     println!("{}", report.report_json()?);
     Ok(report.is_complete())
 }

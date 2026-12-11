@@ -1,7 +1,8 @@
 use super::{
-    AttributeListReport, Class3Size, ClassInfo, ConnectedPacketBatch, ConnectedReadBatch, EipError,
-    FailedReadPacket, ReadPacketExchange, ReadPath, Route, RoutedReadError, SavedReadBatch,
-    SavedReadOutcome, SavedReadReport, UnconnectedPacketLimit, WriteDraft, WriteInspection,
+    AttributeListReport, Class3ConnectionSizes, Class3Size, ClassInfo, ConnectedPacketBatch,
+    ConnectedReadBatch, EipError, FailedReadPacket, ReadPacketExchange, ReadPath, Route,
+    RoutedReadError, SavedReadBatch, SavedReadOutcome, SavedReadReport, UnconnectedPacketLimit,
+    WriteDraft, WriteInspection,
 };
 use crate::model::{Selection, hex};
 use crate::scanner::CloseOutcome;
@@ -191,6 +192,7 @@ impl ConnectedReadBatch {
             BatchReportDetails {
                 connection_route: self.route.as_ref(),
                 class3_size: Some(self.size),
+                class3_reply_size: Some(self.reply_size),
                 forward_close: Some(&self.forward_close),
                 ..Default::default()
             },
@@ -569,6 +571,7 @@ impl ConnectedPacketBatch {
             BatchReportDetails {
                 connection_route: self.connection.route.as_ref(),
                 class3_size: Some(self.connection.size),
+                class3_reply_size: Some(self.connection.reply_size),
                 forward_close: Some(&self.connection.forward_close),
                 packet_error: self.packet_error.as_ref(),
                 failed_packet: self.failed_packet.as_ref(),
@@ -587,6 +590,7 @@ impl SavedReadReport {
             BatchReportDetails {
                 connection_route: self.connection_route.as_ref(),
                 class3_size: self.class3_size,
+                class3_reply_size: self.class3_reply_size,
                 forward_close: self.forward_close.as_ref(),
                 packet_error: self.packet_error.as_ref(),
                 failed_packet: self.failed_packet.as_ref(),
@@ -603,6 +607,7 @@ impl SavedReadReport {
 struct BatchReportDetails<'a> {
     connection_route: Option<&'a Route>,
     class3_size: Option<Class3Size>,
+    class3_reply_size: Option<Class3Size>,
     forward_close: Option<&'a CloseOutcome>,
     packet_error: Option<&'a EipError>,
     failed_packet: Option<&'a FailedReadPacket>,
@@ -615,9 +620,14 @@ fn batch_json(batch: &SavedReadBatch, details: BatchReportDetails<'_>) -> Result
     if let Some(route) = details.connection_route {
         document["connection_route"] = json!(route);
     }
-    if let Some(size) = details.class3_size {
-        document["class3_size"] = json!(size);
-        document["large_forward_open"] = json!(size.uses_large_forward_open());
+    if let Some(request) = details.class3_size {
+        let reply = details.class3_reply_size.unwrap_or(request);
+        document["class3_size"] = json!(request);
+        if reply != request {
+            document["class3_reply_size"] = json!(reply);
+        }
+        document["large_forward_open"] =
+            json!(Class3ConnectionSizes { request, reply }.uses_large_forward_open());
     }
     if let Some(outcome) = details.forward_close {
         document["forward_close"] = json!(outcome);

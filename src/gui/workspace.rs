@@ -2260,6 +2260,7 @@ mod tests {
         adapter: &str,
         route: Option<&str>,
         class3_size: u16,
+        reply_size: Option<u16>,
     ) -> (Device, egui::Context, egui::Vec2) {
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);
@@ -2271,6 +2272,7 @@ mod tests {
         ]);
         device.device = adapter.into();
         device.preferences.cip_class3_size = class3_size.try_into().unwrap();
+        device.preferences.cip_class3_reply_size = reply_size.map(|size| size.try_into().unwrap());
         click(&mut device, &ctx, size, "Saved reads");
         click(&mut device, &ctx, size, "Unconnected sequential");
         click(&mut device, &ctx, size, "Class 3 Multiple Service Packet");
@@ -2402,7 +2404,7 @@ mod tests {
     #[test]
     #[ignore = "requires tools/loopback_adapter.py --mode class3-packet-close-reject"]
     fn explore_displays_connected_packet_results_and_rejected_close() {
-        let (mut device, ctx, size) = explore_connected_packet("127.0.0.1", None, 504);
+        let (mut device, ctx, size) = explore_connected_packet("127.0.0.1", None, 504, None);
         let labels = draw(&mut device, &ctx, size);
         for expected in [
             "Product name · Reply",
@@ -2425,7 +2427,7 @@ mod tests {
     #[test]
     #[ignore = "requires the pinned OpENer adapter on localhost"]
     fn explore_displays_connected_packet_rejection_and_confirmed_close() {
-        let (mut device, ctx, size) = explore_connected_packet("127.0.0.2", None, 504);
+        let (mut device, ctx, size) = explore_connected_packet("127.0.0.2", None, 504, None);
         let labels = draw(&mut device, &ctx, size);
         assert!(
             labels
@@ -2447,7 +2449,7 @@ mod tests {
     #[ignore = "requires tools/loopback_adapter.py --mode class3-routed-packet-unsupported"]
     fn explore_retains_the_class3_route_on_a_packet_rejection() {
         let route = "1/2/2/192.0.2.100/1/0";
-        let (mut device, ctx, size) = explore_connected_packet("127.0.0.1", Some(route), 504);
+        let (mut device, ctx, size) = explore_connected_packet("127.0.0.1", Some(route), 504, None);
         let labels = draw(&mut device, &ctx, size);
         assert!(
             labels
@@ -2474,10 +2476,10 @@ mod tests {
     #[test]
     #[ignore = "requires tools/loopback_adapter.py --mode class3-large-packet"]
     fn explore_requests_and_reports_the_selected_large_class3_size() {
-        let (mut device, ctx, size) = explore_connected_packet("127.0.0.1", None, 4002);
+        let (mut device, ctx, size) = explore_connected_packet("127.0.0.1", None, 4002, None);
         let labels = draw(&mut device, &ctx, size);
         for expected in [
-            "Class 3 connection size",
+            "Class 3 request size",
             "Large Forward_Open · 4002 bytes requested",
             "Serial · Reply",
             "Forward_Close · confirmed",
@@ -2489,6 +2491,30 @@ mod tests {
         }
         let report = save_explore_report(&mut device, &ctx, size);
         assert_eq!(report["class3_size"], 4002);
+        assert_eq!(report["large_forward_open"], true);
+        assert_eq!(report["forward_close"]["outcome"], "confirmed");
+    }
+
+    #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode class3-routed-large-reply-packet"]
+    fn explore_reports_directional_class3_sizes() {
+        let route = "1/2/2/192.0.2.100/1/0";
+        let (mut device, ctx, size) =
+            explore_connected_packet("127.0.0.1", Some(route), 96, Some(800));
+        let labels = draw(&mut device, &ctx, size);
+        for expected in [
+            "Class 3 reply size",
+            "Large Forward_Open · request 96 bytes · reply 800 bytes",
+            "Forward_Close · confirmed",
+        ] {
+            assert!(
+                labels.iter().any(|(text, _)| text == expected),
+                "{expected}"
+            );
+        }
+        let report = save_explore_report(&mut device, &ctx, size);
+        assert_eq!(report["class3_size"], 96);
+        assert_eq!(report["class3_reply_size"], 800);
         assert_eq!(report["large_forward_open"], true);
         assert_eq!(report["forward_close"]["outcome"], "confirmed");
     }

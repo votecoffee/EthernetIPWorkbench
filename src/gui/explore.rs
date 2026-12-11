@@ -858,11 +858,12 @@ impl Device {
                         let reads = self.preferences.cip_reads.clone();
                         let mode = explorer.batch_mode;
                         let options = self.preferences.saved_read_options();
+                        let reply_size = self.preferences.class3_reply_size_for_reads();
                         explorer.saved_batch = None;
                         explorer.saved_report = None;
                         explorer.start(move || {
-                            explicit::run_saved_reads_with_options(
-                                adapter, nic, reads, mode, options,
+                            explicit::run_saved_reads_with_reply_size(
+                                adapter, nic, reads, mode, options, reply_size,
                             )
                             .map(Response::Batch)
                         });
