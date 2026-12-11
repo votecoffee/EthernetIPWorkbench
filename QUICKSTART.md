@@ -31,6 +31,10 @@ python tools/join_capture.py 'captures/capture-<UTC-prefix>' joined.csv
 
 Use the capture prefix shown by the GUI. Select **Add device** to set up another adapter and switch between sessions using the **Devices** list. [Verification notes](VERIFICATION.md) describe the timing measurements and [physical acceptance](https://github.com/votecoffee/EthernetIPWorkbench/issues/2).
 
+For saved qualification runs, [review the four reports](docs/OPERATIONS.md#review-saved-gui-qualification-runs)
+with the bundled `tools/review_gui_qualification.py`. Use `--format markdown`
+for a summary with the negotiated intervals, receive spacing and reconciled CSV rows.
+
 ## Configure and automate
 
 The [operations guide](docs/OPERATIONS.md) covers profile fields, CLI commands, mappings, CSV and integration consumers. The [development guide](docs/DEVELOPMENT.md) explains source and verification entry points. For Codex chats, use [AGENTS.md](AGENTS.md) or install the bundled skill.

@@ -183,8 +183,9 @@ def package(args):
     if output.is_relative_to(ROOT):
         probe = (output / "preview.zip").relative_to(ROOT)
         command("git", "check-ignore", "--", probe.as_posix())
-    cargo = ("cargo", "+" + args.toolchain)
-    rustc = ("rustc", "+" + args.toolchain)
+    selection = ("+" + args.toolchain,) if args.toolchain else ()
+    cargo = ("cargo", *selection)
+    rustc = ("rustc", *selection)
     offline = ("--offline",) if args.offline else ()
     metadata = json.loads(command(*cargo, "metadata", "--format-version", "1", "--locked",
                                   "--filter-platform", TARGET, *offline))
@@ -275,7 +276,8 @@ def package(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="External or Git-ignored output directory")
-    parser.add_argument("--toolchain", default="stable-x86_64-pc-windows-msvc")
+    parser.add_argument("--toolchain", default="stable-x86_64-pc-windows-msvc",
+                        help="Rustup toolchain name, or --toolchain= to use the toolchain on PATH")
     parser.add_argument("--target-dir", type=Path, default=ROOT / "target" / "preview-package")
     parser.add_argument("--offline", action="store_true", help="Build using the local Cargo cache")
     try:
