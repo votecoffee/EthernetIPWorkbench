@@ -1647,13 +1647,15 @@ def check_split_packets(exe, root, source):
     route = "1/2/2/192.0.2.100/1/0"
     packet_flag = "--multiple-service-packet"
 
-    def run_case(label, route_path, mode, attribute, hint, group_sizes, *, rejected=False, connected=False):
+    def run_case(label, route_path, mode, attribute, hint, group_sizes, *,
+                 rejected=False, connected=False, packet_limit=None):
         shared_route = f'route = "{route_path}"\n' if route_path else ""
         expected_bytes = f"reply_bytes = {hint}\n" if hint is not None else ""
         profile = root / f"{label}.toml"
         names = [f"Field {index}" for index in range(sum(group_sizes))]
         uses_embedded_rejection = label == "split-class3-mixed"
-        profile.write_text(source + "".join(
+        preferences = f"\n[app]\ncip_unconnected_packet_limit = {packet_limit}\n" if packet_limit else ""
+        profile.write_text(source + preferences + "".join(
             f'\n[[app.cip_reads]]\nname = "{name}"\n{shared_route}{expected_bytes}'
             f'path = {{ class = 1, instance = 1, attribute = {127 if uses_embedded_rejection and index == 1 else attribute} }}\n'
             for index, name in enumerate(names)
@@ -1665,7 +1667,7 @@ def check_split_packets(exe, root, source):
         plan = json.loads(preflight.stdout)
         assert plan["mode"] == ("connected_packet" if connected else "packet")
         assert plan["route"] == route_path and plan["class3_size"] == (504 if connected else None)
-        limit = 502 if connected else 504
+        limit = 502 if connected else packet_limit or 504
         route_bytes = 30 if route_path and not connected else 0
         assert plan["request_limit_bytes"] == plan["reply_limit_bytes"] == limit
         assert plan["route_request_overhead_bytes"] == route_bytes
@@ -1682,6 +1684,7 @@ def check_split_packets(exe, root, source):
         result, peer = with_adapter(root, label, command, mode)
         assert result.returncode == int(rejected or uses_embedded_rejection), (result.stdout, result.stderr)
         document = json.loads(result.stdout)
+        assert document.get("unconnected_packet_limit") == (None if connected else packet_limit)
         rows = document["results"]
         assert [item["name"] for item in rows] == (names[:group_sizes[0]] if rejected else names)
         statuses = ["success"] * len(rows)
@@ -1726,6 +1729,39 @@ def check_split_packets(exe, root, source):
     run_case("split-router-failure", route, "multiple-service-second-reject", 7, 23, [17, 17, 16], rejected=True)
     run_case("split-class3-failure", route, "class3-routed-packet-second-reject", 7, 23,
              [17, 17, 16], rejected=True, connected=True)
+
+    run_case("custom-direct-reply-budget", None, "multiple-service", 7, 23, [3, 3, 1],
+             packet_limit=96)
+    run_case("custom-routed-request-budget", route, "multiple-service", 6, None, [4, 4, 3],
+             packet_limit=84)
+    run_case("custom-routed-larger-budget", route, "multiple-service", 6, None, [64],
+             packet_limit=700)
+    run_case("custom-class3-ignores-budget", route, "class3-routed-packet", 6, None, [49, 15],
+             connected=True, packet_limit=96)
+
+    long_route = root / "long-route-budget.toml"
+    read = ('\n[[app.cip_reads]]\nname = "Field"\n'
+            f'route = "{MAX_WORD_ROUTE}"\npath = {{ class = 1, instance = 1, attribute = 6 }}\n')
+    long_route.write_text(source + read, encoding="utf-8")
+    command = [exe, "read-saved-all", long_route, packet_flag, "--plan"]
+    failed = subprocess.run(command, capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
+    assert failed.returncode == 1 and "needs 540 CIP request bytes" in failed.stderr
+    long_route.write_text(source + "\n[app]\ncip_unconnected_packet_limit = 540\n" + read, encoding="utf-8")
+    result = subprocess.run(command, capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW, check=True)
+    plan = json.loads(result.stdout)
+    [packet] = plan["packets"]
+    assert (plan["request_limit_bytes"], plan["route_request_overhead_bytes"], packet["request_bytes"]) == (540, 522, 540)
+    shortest = '\n[[app.cip_reads]]\nname = "Identity object"\npath = { class = 1, instance = 1 }\n'
+    for valid in (16, 65495):
+        long_route.write_text(source + f"\n[app]\ncip_unconnected_packet_limit = {valid}\n" + shortest,
+                              encoding="utf-8")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW, check=True)
+        plan = json.loads(result.stdout)
+        assert plan["request_limit_bytes"] == valid and plan["packets"][0]["request_bytes"] == 16
+    for invalid in (15, 65496):
+        long_route.write_text(source + f"\n[app]\ncip_unconnected_packet_limit = {invalid}\n" + read, encoding="utf-8")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
+        assert result.returncode == 1 and "Unconnected CIP packet limit must be" in result.stderr
 
     oversized = root / "single-packet-reply-too-large.toml"
     oversized.write_text(source + '\n[[app.cip_reads]]\nname = "Oversized hint"\nreply_bytes = 491\n'

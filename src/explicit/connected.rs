@@ -1,4 +1,4 @@
-use super::multiple::{FailedReadPacket, PacketReads, decode_packet};
+use super::multiple::{FailedReadPacket, PacketReads, SavedReadSizes, decode_packet};
 use super::{
     Command, EipError, Envelope, Item, MAX_CIP_PATH_BYTES, Result, Route, RoutedReadError,
     SavedRead, SavedReadBatch, SavedReadMode, Session, batch::run_ordered, cpf, is_unicast,
@@ -144,7 +144,11 @@ pub(super) fn run_connected_packet_sized(
     reads: Vec<SavedRead>,
     size: Class3Size,
 ) -> std::result::Result<ConnectedPacketBatch, String> {
-    let plan = PacketReads::plan(&reads, SavedReadMode::ConnectedPacket, size)?;
+    let sizes = SavedReadSizes {
+        class3: size,
+        ..Default::default()
+    };
+    let plan = PacketReads::plan(&reads, SavedReadMode::ConnectedPacket, sizes)?;
     let route = plan.plan.route.as_ref();
     let ((results, failure), forward_close) =
         with_connection(adapter, local, route, size, |connection| {

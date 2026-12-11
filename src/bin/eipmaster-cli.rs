@@ -567,15 +567,16 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             };
             let (settings, app) = settings_file::load_profile(Path::new(profile))?;
             let app = app.unwrap_or_default();
+            let sizes = app.saved_read_sizes();
             if preview {
-                return reads::show_packet_plan(&app.cip_reads, mode, app.cip_class3_size);
+                return reads::show_packet_plan(&app.cip_reads, mode, sizes);
             }
             reads::all(
                 settings.device_ip,
                 settings.local_ip,
                 app.cip_reads,
                 mode,
-                app.cip_class3_size,
+                sizes,
             )
         }
         [command, path] if command == "eds" => {

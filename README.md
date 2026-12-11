@@ -181,6 +181,8 @@ Choose **Save JSON** in **Saved read results** to keep the batch in the output d
 
 For targets that support unconnected Multiple Service Packet, add `--multiple-service-packet` to CLI `read-saved-all` to group reads into CIP requests sized for direct or shared-route batches. The JSON retains each decoded reply and CIP error. [Packet mode](docs/OPERATIONS.md#combine-reads-in-unconnected-packets)
 
+Set **Unconnected CIP packet limit** in Explore or `[app].cip_unconnected_packet_limit` in a saved profile when an adapter or bridge requires a different planning budget. The default is 504 bytes. [Unconnected packet limit](docs/OPERATIONS.md#choose-an-unconnected-packet-limit)
+
 Add `--connected` to run saved reads on one Class 3 connection and report its Forward_Close outcome. Leave all routes unset for a direct connection, or set the same route on every saved read and enter the first bridge's IP in **Device**. [Connected read mode](docs/OPERATIONS.md#run-class-3-connected-reads)
 
 In a Class 3 mode, **Class 3 connection size** defaults to 504 bytes per direction. Set a larger supported size in Explore or through `[app].cip_class3_size` for CLI profiles. Sizes above 511 bytes use Large Forward_Open. [Class 3 connection size](docs/OPERATIONS.md#choose-a-class-3-connection-size)
@@ -464,7 +466,7 @@ Thanks to Sergio Gallegos and the rust-ethernet-ip contributors for the [benchma
 
 Sergio Gallegos’s rust-ethernet-ip project also informed two Codex workflows. We adapted its operator handoff and evidence review for Class 1 bench qualification, and its test selection by changed surface for our Windows CLI, GUI and software interfaces. [Upstream hardware validation handoff](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/.agents/skills/hardware-validation-handoff/SKILL.md) · [Upstream code change verification](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/.agents/skills/code-change-verification/SKILL.md)
 
-Sergio Gallegos’s work on packing already encoded CIP requests and accounting for Unconnected Send overhead informed our size-aware saved-read batching. [Upstream packet packing implementation](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/src/client/batch_exec.rs#L378-L438)
+Sergio Gallegos’s work on packing encoded CIP requests with a configurable size budget and accounting for Unconnected Send overhead informed our saved-read batching. [Upstream batch configuration](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/src/client/batch_exec.rs#L299-L315) · [Upstream packet packing implementation](https://github.com/sergiogallegos/rust-ethernet-ip/blob/2a0b28f7982b403543896e0dc99437594bb33c2e/src/client/batch_exec.rs#L378-L438)
 
 ## License
 

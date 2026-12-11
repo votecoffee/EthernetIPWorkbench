@@ -1,7 +1,9 @@
 use super::*;
 use assembly_scanner::explicit::{
-    SavedReadOutcome, SavedReadPacketPlan, SavedReadResult, plan_saved_read_packets,
+    SavedReadOutcome, SavedReadPacketPlan, SavedReadResult, UnconnectedPacketLimit,
+    plan_saved_read_packets_with_sizes,
 };
+use assembly_scanner::settings_file::Preferences;
 
 fn mode_label(mode: SavedReadMode) -> &'static str {
     match mode {
@@ -15,8 +17,7 @@ fn mode_label(mode: SavedReadMode) -> &'static str {
 pub(super) fn controls(
     ui: &mut Ui,
     mode: &mut SavedReadMode,
-    class3_size: &mut Class3Size,
-    reads: &[SavedRead],
+    preferences: &mut Preferences,
     ready: bool,
 ) -> bool {
     ui.horizontal_wrapped(|ui| {
@@ -36,6 +37,7 @@ pub(super) fn controls(
                 });
         });
     });
+    let class3_size = &mut preferences.cip_class3_size;
     if matches!(
         mode,
         SavedReadMode::Connected | SavedReadMode::ConnectedPacket
@@ -60,11 +62,28 @@ pub(super) fn controls(
             });
         });
     }
+    if *mode == SavedReadMode::Packet {
+        ui.add_enabled_ui(ready, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Unconnected CIP packet limit");
+                let mut bytes = preferences.cip_unconnected_packet_limit.bytes();
+                if ui
+                    .add(egui::DragValue::new(&mut bytes).range(UnconnectedPacketLimit::RANGE).suffix(" bytes"))
+                    .on_hover_text("Planning limit in both directions. A routed request includes its Unconnected Send wrapper.")
+                    .changed()
+                    && let Ok(limit) = UnconnectedPacketLimit::try_from(bytes)
+                {
+                    preferences.cip_unconnected_packet_limit = limit;
+                }
+            });
+        });
+    }
+    let reads = &preferences.cip_reads;
     let route_error = mode.validate_routes(reads).err();
     let preview = (!reads.is_empty()
         && route_error.is_none()
         && matches!(mode, SavedReadMode::Packet | SavedReadMode::ConnectedPacket))
-    .then(|| plan_saved_read_packets(reads, *mode, *class3_size));
+    .then(|| plan_saved_read_packets_with_sizes(reads, *mode, preferences.saved_read_sizes()));
     let run = ui
         .add_enabled(
             ready
@@ -166,6 +185,12 @@ pub(super) fn show(
                 "{} · {} bytes requested",
                 class3_open_name(size),
                 size.bytes()
+            ));
+        }
+        if let Some(limit) = report.unconnected_packet_limit {
+            ui.small(format!(
+                "Unconnected CIP packet limit · {} bytes",
+                limit.bytes()
             ));
         }
         if let Some(error) = &report.packet_error {

@@ -849,8 +849,7 @@ impl Device {
             if batch::controls(
                 ui,
                 &mut explorer.batch_mode,
-                &mut self.preferences.cip_class3_size,
-                &self.preferences.cip_reads,
+                &mut self.preferences,
                 explorer.work.is_none(),
             ) {
                 match (self.device.parse::<Ipv4Addr>(), &local) {
@@ -858,14 +857,12 @@ impl Device {
                         let nic = *nic;
                         let reads = self.preferences.cip_reads.clone();
                         let mode = explorer.batch_mode;
-                        let size = self.preferences.cip_class3_size;
+                        let sizes = self.preferences.saved_read_sizes();
                         explorer.saved_batch = None;
                         explorer.saved_report = None;
                         explorer.start(move || {
-                            explicit::run_saved_reads_with_class3_size(
-                                adapter, nic, reads, mode, size,
-                            )
-                            .map(Response::Batch)
+                            explicit::run_saved_reads_with_sizes(adapter, nic, reads, mode, sizes)
+                                .map(Response::Batch)
                         });
                     }
                     _ => {

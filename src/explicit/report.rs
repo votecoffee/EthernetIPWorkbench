@@ -1,7 +1,7 @@
 use super::{
     AttributeListReport, Class3Size, ClassInfo, ConnectedPacketBatch, ConnectedReadBatch, EipError,
     FailedReadPacket, ReadPath, Route, RoutedReadError, SavedReadBatch, SavedReadOutcome,
-    SavedReadReport, WriteDraft, WriteInspection,
+    SavedReadReport, UnconnectedPacketLimit, WriteDraft, WriteInspection,
 };
 use crate::model::{Selection, hex};
 use crate::scanner::CloseOutcome;
@@ -143,7 +143,7 @@ impl WriteInspection {
 impl SavedReadBatch {
     /// Format this batch for the CLI and for saving the GUI results.
     pub fn report_json(&self) -> Result<String, String> {
-        batch_json(self, None, None, None, None, None)
+        batch_json(self, None, None, None, None, None, None)
     }
 
     fn report_document(&self) -> Result<Value, String> {
@@ -191,6 +191,7 @@ impl ConnectedReadBatch {
             self.route.as_ref(),
             Some(self.size),
             Some(&self.forward_close),
+            None,
             None,
             None,
         )
@@ -570,6 +571,7 @@ impl ConnectedPacketBatch {
             Some(&self.connection.forward_close),
             self.packet_error.as_ref(),
             self.failed_packet.as_ref(),
+            None,
         )
     }
 }
@@ -584,6 +586,8 @@ impl SavedReadReport {
             self.forward_close.as_ref(),
             self.packet_error.as_ref(),
             self.failed_packet.as_ref(),
+            self.unconnected_packet_limit
+                .filter(|limit| !limit.is_default()),
         )
     }
 }
@@ -595,6 +599,7 @@ fn batch_json(
     forward_close: Option<&CloseOutcome>,
     packet_error: Option<&EipError>,
     failed_packet: Option<&FailedReadPacket>,
+    unconnected_packet_limit: Option<UnconnectedPacketLimit>,
 ) -> Result<String, String> {
     let mut document = batch.report_document()?;
     if let Some(route) = connection_route {
@@ -606,6 +611,9 @@ fn batch_json(
     }
     if let Some(outcome) = forward_close {
         document["forward_close"] = json!(outcome);
+    }
+    if let Some(limit) = unconnected_packet_limit {
+        document["unconnected_packet_limit"] = json!(limit);
     }
     if let Some(failed) = failed_packet {
         document["failed_packet"] = json!(failed);

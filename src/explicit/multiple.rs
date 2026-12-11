@@ -8,7 +8,6 @@ use std::net::Ipv4Addr;
 const SERVICE: u8 = 0x0a;
 const EMBEDDED_SERVICE_ERROR: u8 = 0x1e;
 
-const UNCONNECTED_CIP_BUDGET: usize = 504;
 const MSP_REQUEST_HEADER: usize = 8;
 const MSP_REPLY_HEADER: usize = 6;
 const OFFSET_BYTES: usize = 2;
@@ -20,6 +19,60 @@ pub struct FailedReadPacket {
     pub first_read: usize,
     pub read_count: usize,
     pub reply_from: &'static str,
+}
+
+/// CIP planning limit for unconnected Multiple Service Packets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "u16", into = "u16")]
+pub struct UnconnectedPacketLimit(u16);
+
+impl UnconnectedPacketLimit {
+    // The smallest MSP holds one six-byte Get_Attributes_All request. The upper
+    // bound excludes the 24-byte encapsulation header and 16-byte SendRRData prefix.
+    pub const RANGE: std::ops::RangeInclusive<u16> = 16..=(u16::MAX - 24 - 16);
+
+    pub fn bytes(self) -> u16 {
+        self.0
+    }
+
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for UnconnectedPacketLimit {
+    fn default() -> Self {
+        Self(504)
+    }
+}
+
+impl TryFrom<u16> for UnconnectedPacketLimit {
+    type Error = String;
+
+    fn try_from(bytes: u16) -> std::result::Result<Self, String> {
+        if Self::RANGE.contains(&bytes) {
+            Ok(Self(bytes))
+        } else {
+            Err(format!(
+                "Unconnected CIP packet limit must be {}–{} bytes",
+                Self::RANGE.start(),
+                Self::RANGE.end()
+            ))
+        }
+    }
+}
+
+impl From<UnconnectedPacketLimit> for u16 {
+    fn from(limit: UnconnectedPacketLimit) -> Self {
+        limit.bytes()
+    }
+}
+
+/// Independent sizing options for the saved-read modes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SavedReadSizes {
+    pub class3: Class3Size,
+    pub unconnected: UnconnectedPacketLimit,
 }
 
 /// Offline estimate for one direct or routed Multiple Service Packet batch.
@@ -69,7 +122,23 @@ pub fn plan_saved_read_packets(
     mode: SavedReadMode,
     size: Class3Size,
 ) -> std::result::Result<SavedReadPacketPlan, String> {
-    PacketReads::plan(reads, mode, size).map(|batch| batch.plan)
+    plan_saved_read_packets_with_sizes(
+        reads,
+        mode,
+        SavedReadSizes {
+            class3: size,
+            ..Default::default()
+        },
+    )
+}
+
+/// Plan an offline batch with the configured Class 3 and unconnected budgets.
+pub fn plan_saved_read_packets_with_sizes(
+    reads: &[SavedRead],
+    mode: SavedReadMode,
+    sizes: SavedReadSizes,
+) -> std::result::Result<SavedReadPacketPlan, String> {
+    PacketReads::plan(reads, mode, sizes).map(|batch| batch.plan)
 }
 
 pub(super) struct PacketReads {
@@ -81,7 +150,7 @@ impl PacketReads {
     pub(super) fn plan(
         reads: &[SavedRead],
         mode: SavedReadMode,
-        size: Class3Size,
+        sizes: SavedReadSizes,
     ) -> std::result::Result<Self, String> {
         if reads.is_empty() {
             return Err("The profile has no saved CIP reads".into());
@@ -90,14 +159,14 @@ impl PacketReads {
         let route = mode.batch_route(reads)?.cloned();
         let (limit, route_overhead, class3_size) = match mode {
             SavedReadMode::Packet => (
-                UNCONNECTED_CIP_BUDGET,
+                usize::from(sizes.unconnected.bytes()),
                 // Encoded read paths and the packet offset table are word-aligned.
                 route.as_ref().map_or(0, |route| route.wrap(&[]).len()),
                 None,
             ),
             SavedReadMode::ConnectedPacket => {
                 connection_path(route.as_ref())?;
-                (usize::from(size.bytes()) - 2, 0, Some(size))
+                (usize::from(sizes.class3.bytes()) - 2, 0, Some(sizes.class3))
             }
             _ => return Err("Packet planning requires Multiple Service Packet mode".into()),
         };
@@ -199,7 +268,7 @@ pub fn run_saved_reads_packet(
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
 ) -> std::result::Result<SavedReadBatch, String> {
-    let packet = run_unconnected_packets(adapter, local, reads)?;
+    let packet = run_unconnected_packets(adapter, local, reads, SavedReadSizes::default())?;
     match packet.failure {
         Some((_, error)) => Err(packet_error_message(packet.route.as_ref(), &error)),
         None => Ok(packet.batch),
@@ -210,8 +279,9 @@ pub(super) fn run_unconnected_packets(
     adapter: Ipv4Addr,
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
+    sizes: SavedReadSizes,
 ) -> std::result::Result<UnconnectedPacketBatch, String> {
-    let plan = PacketReads::plan(&reads, SavedReadMode::Packet, Class3Size::default())?;
+    let plan = PacketReads::plan(&reads, SavedReadMode::Packet, sizes)?;
     let route = plan.plan.route.as_ref();
     let mut reader = Reader::connect(adapter, local).map_err(|error| error.to_string())?;
     let (results, failure) = plan.execute(reads, |packet, requests| {

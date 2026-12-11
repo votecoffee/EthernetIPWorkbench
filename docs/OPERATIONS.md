@@ -536,9 +536,22 @@ Exit code 0 means every CIP read returned a successful reply. A CIP rejection or
 .\target\release\eipmaster-cli.exe read-saved-all .local\device.toml --multiple-service-packet
 ~~~
 
-Use this option with a target that supports unconnected CIP Multiple Service Packet. Leave every saved read's `route` unset for a direct batch. To route the packet, set the same `route` on every saved read and set the first bridge's address in `device_ip`. For example, assign `route = "1/3"` to every entry to read from slot 3. The scanner budgets 504 bytes of CIP data per packet. For a routed request, this includes the Unconnected Send wrapper and encoded route. All packets reuse one registered session, and the embedded replies remain in profile order. [Rockwell CIP Multiple Service Packet format](https://literature.rockwellautomation.com/idc/groups/literature/documents/pm/1756-pm020_-en-p.pdf) · [Unconnected Send encoding in pycomm3](https://github.com/ottowayi/pycomm3/blob/master/pycomm3/packets/util.py)
+Use this option with a target that supports unconnected CIP Multiple Service Packet. Leave every saved read's `route` unset for a direct batch. To route the packet, set the same `route` on every saved read and set the first bridge's address in `device_ip`. For example, assign `route = "1/3"` to every entry to read from slot 3. The scanner defaults to a planning budget of 504 bytes of CIP data per packet. For a routed request, this includes the Unconnected Send wrapper and encoded route. All packets reuse one registered session, and the embedded replies remain in profile order. [Rockwell CIP Multiple Service Packet format](https://literature.rockwellautomation.com/idc/groups/literature/documents/pm/1756-pm020_-en-p.pdf) · [Unconnected Send encoding in pycomm3](https://github.com/ottowayi/pycomm3/blob/master/pycomm3/packets/util.py)
 
 Each embedded CIP rejection keeps its status words in the JSON report and allows later reads to run. Routed embedded replies also include the bridge, route, and `reply_from`. A rejection or invalid reply on the first packet produces a diagnostic on stderr. A failure on a later packet retains the preceding results and records `packet_error` and `failed_packet` in JSON. The failed packet identifies the one-based first read, the number of reads it carried, and whether the failure came from the router, target, or exchange. Exit code 1 applies in each case. Use sequential mode when the device does not support this service or a single request cannot fit with the selected route.
+
+#### Choose an unconnected packet limit
+
+Select **Unconnected Multiple Service Packet** in **Explore → Saved reads**, then set **Unconnected CIP packet limit**. The GUI saves that value in the profile. To set it by hand, add this key to the existing `[app]` table:
+
+~~~toml
+[app]
+cip_unconnected_packet_limit = 256
+~~~
+
+The planner compares the full CIP request, including any Unconnected Send wrapper and route, with the selected limit. It uses the same budget for estimated replies. The limit accepts 16–65,495 bytes, bounded by the smallest supported request and the maximum EtherNet/IP encapsulation message minus its header and CPF fields. Use the lowest applicable size documented by the target and bridges. [EtherNet/IP encapsulation limits](https://www.odva.org/wp-content/uploads/2022/06/2014_ODVA_Conference_Byres_Schweigert_Thomas_Securing_EtherNetIP_with_DPI_FINAL.pdf#page=5) · [SendRRData and CPF layout](https://www.odva.org/wp-content/uploads/2020/06/PUB00123R1_Common-Industrial_Protocol_and_Family_of_CIP_Networks.pdf#page=72)
+
+The setting affects how unconnected Multiple Service Packets are grouped. Class 3 still uses its own connection size. An estimated reply can differ from the actual reply when a payload length or extended status is unknown. The packet plan lists the effective budget, and a saved JSON read report includes `unconnected_packet_limit` when a non-default budget was used.
 
 #### Run Class 3 connected reads
 

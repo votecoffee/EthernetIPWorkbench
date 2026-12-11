@@ -1,7 +1,10 @@
 use super::{
     Class3Size, EipError, ReadPath, Reader, Route, RoutedReadError, SavedRead,
     connected::{run_connected_packet_sized, run_connected_sized},
-    multiple::{FailedReadPacket, packet_error_message, run_unconnected_packets},
+    multiple::{
+        FailedReadPacket, SavedReadSizes, UnconnectedPacketLimit, packet_error_message,
+        run_unconnected_packets,
+    },
     validate_saved_reads,
 };
 use crate::scanner::CloseOutcome;
@@ -138,6 +141,7 @@ pub struct SavedReadReport {
     pub connection_route: Option<Route>,
     /// Requested symmetric size when the batch used Class 3.
     pub class3_size: Option<Class3Size>,
+    pub unconnected_packet_limit: Option<UnconnectedPacketLimit>,
     pub forward_close: Option<CloseOutcome>,
     pub packet_error: Option<EipError>,
     pub failed_packet: Option<FailedReadPacket>,
@@ -177,6 +181,26 @@ pub fn run_saved_reads_with_class3_size(
     mode: SavedReadMode,
     size: Class3Size,
 ) -> Result<SavedReadReport, String> {
+    run_saved_reads_with_sizes(
+        adapter,
+        local,
+        reads,
+        mode,
+        SavedReadSizes {
+            class3: size,
+            ..Default::default()
+        },
+    )
+}
+
+/// Run saved reads with the configured Class 3 and unconnected budgets.
+pub fn run_saved_reads_with_sizes(
+    adapter: Ipv4Addr,
+    local: Ipv4Addr,
+    reads: Vec<SavedRead>,
+    mode: SavedReadMode,
+    sizes: SavedReadSizes,
+) -> Result<SavedReadReport, String> {
     let (batch, connection_route, class3_size, forward_close, packet_error, failed_packet) =
         match mode {
             SavedReadMode::Sequential => (
@@ -188,7 +212,7 @@ pub fn run_saved_reads_with_class3_size(
                 None,
             ),
             SavedReadMode::Packet => {
-                let packet = run_unconnected_packets(adapter, local, reads)?;
+                let packet = run_unconnected_packets(adapter, local, reads, sizes)?;
                 let (packet_error, failed_packet) = match packet.failure {
                     Some((_, error)) if packet.batch.results.is_empty() => {
                         return Err(packet_error_message(packet.route.as_ref(), &error));
@@ -206,7 +230,7 @@ pub fn run_saved_reads_with_class3_size(
                 (packet.batch, None, None, None, packet_error, failed_packet)
             }
             SavedReadMode::Connected => {
-                let connected = run_connected_sized(adapter, local, reads, size)?;
+                let connected = run_connected_sized(adapter, local, reads, sizes.class3)?;
                 (
                     connected.batch,
                     connected.route,
@@ -217,7 +241,7 @@ pub fn run_saved_reads_with_class3_size(
                 )
             }
             SavedReadMode::ConnectedPacket => {
-                let packet = run_connected_packet_sized(adapter, local, reads, size)?;
+                let packet = run_connected_packet_sized(adapter, local, reads, sizes.class3)?;
                 (
                     packet.connection.batch,
                     packet.connection.route,
@@ -233,6 +257,7 @@ pub fn run_saved_reads_with_class3_size(
         batch,
         connection_route,
         class3_size,
+        unconnected_packet_limit: (mode == SavedReadMode::Packet).then_some(sizes.unconnected),
         forward_close,
         packet_error,
         failed_packet,

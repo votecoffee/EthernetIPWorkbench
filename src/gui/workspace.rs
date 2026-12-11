@@ -2311,6 +2311,7 @@ mod tests {
             ("Unsupported", 127, Some("1/03")),
             ("Serial", 6, Some("1/3")),
         ]);
+        device.preferences.cip_unconnected_packet_limit = 42.try_into().unwrap();
         click(&mut device, &ctx, size, "Saved reads");
         click(&mut device, &ctx, size, "Unconnected sequential");
         click(
@@ -2319,6 +2320,13 @@ mod tests {
             size,
             "Unconnected Multiple Service Packet",
         );
+        let labels = draw(&mut device, &ctx, size);
+        assert!(
+            labels
+                .iter()
+                .any(|(text, _)| text == "Unconnected CIP packet limit")
+        );
+        assert!(labels.iter().any(|(text, _)| text == "Packet plan (2)"));
         click(&mut device, &ctx, size, "Read all saved");
         assert!(device.explorer.busy());
         wait_for_explore(&mut device);
@@ -2332,6 +2340,7 @@ mod tests {
         assert_eq!(replies[0]["decoded"], "Loopback Adapter");
         assert_eq!(replies[1]["extended_status"][0], 0x0302);
         assert_eq!(replies[2]["decoded"], "0x12345678");
+        assert_eq!(report["unconnected_packet_limit"], 42);
         assert!(report.get("forward_close").is_none());
     }
 

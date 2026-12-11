@@ -54,6 +54,7 @@ pub use attributes::known_attributes;
 pub use batch::{
     SavedReadBatch, SavedReadMode, SavedReadOutcome, SavedReadReport, SavedReadResult,
     run_saved_reads, run_saved_reads_with_class3_size, run_saved_reads_with_mode,
+    run_saved_reads_with_sizes,
 };
 pub use class_info::{ClassInfo, read_class_info};
 pub use connected::{
@@ -86,7 +87,8 @@ pub use lldp_neighbor::{
 };
 pub use manager_info::{CONNECTION_MANAGER_CLASS, ManagerInfo, read_manager_info};
 pub use multiple::{
-    FailedReadPacket, ReadPacketEstimate, SavedReadPacketPlan, plan_saved_read_packets,
+    FailedReadPacket, ReadPacketEstimate, SavedReadPacketPlan, SavedReadSizes,
+    UnconnectedPacketLimit, plan_saved_read_packets, plan_saved_read_packets_with_sizes,
     run_saved_reads_packet,
 };
 pub use object_list::{ObjectList, read_object_list};
