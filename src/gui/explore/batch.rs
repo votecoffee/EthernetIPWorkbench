@@ -1,5 +1,7 @@
 use super::*;
-use assembly_scanner::explicit::{SavedReadOutcome, SavedReadResult};
+use assembly_scanner::explicit::{
+    SavedReadOutcome, SavedReadPacketPlan, SavedReadResult, plan_saved_read_packets,
+};
 
 fn mode_label(mode: SavedReadMode) -> &'static str {
     match mode {
@@ -17,8 +19,6 @@ pub(super) fn controls(
     reads: &[SavedRead],
     ready: bool,
 ) -> bool {
-    let mut run = false;
-    let mut route_error = None;
     ui.horizontal_wrapped(|ui| {
         ui.label("Read mode");
         ui.add_enabled_ui(ready, |ui| {
@@ -35,20 +35,7 @@ pub(super) fn controls(
                     }
                 });
         });
-        route_error = mode.validate_routes(reads).err();
-        run = ui
-            .add_enabled(
-                ready && !reads.is_empty() && route_error.is_none(),
-                egui::Button::new("Read all saved"),
-            )
-            .clicked();
     });
-    if let Some(error) = route_error {
-        ui.colored_label(
-            AMBER,
-            format!("{error}. Choose Unconnected sequential to run this list."),
-        );
-    }
     if matches!(
         mode,
         SavedReadMode::Connected | SavedReadMode::ConnectedPacket
@@ -73,7 +60,80 @@ pub(super) fn controls(
             });
         });
     }
+    let route_error = mode.validate_routes(reads).err();
+    let preview = (!reads.is_empty()
+        && route_error.is_none()
+        && matches!(mode, SavedReadMode::Packet | SavedReadMode::ConnectedPacket))
+    .then(|| plan_saved_read_packets(reads, *mode, *class3_size));
+    let run = ui
+        .add_enabled(
+            ready
+                && !reads.is_empty()
+                && route_error.is_none()
+                && preview.as_ref().is_none_or(|plan| plan.is_ok()),
+            egui::Button::new("Read all saved"),
+        )
+        .clicked();
+    if let Some(error) = route_error {
+        ui.colored_label(
+            AMBER,
+            format!("{error}. Choose Unconnected sequential to run this list."),
+        );
+    }
+    match preview {
+        Some(Ok(plan)) => show_packet_plan(ui, &plan),
+        Some(Err(error)) => {
+            ui.colored_label(AMBER, error);
+        }
+        None => {}
+    }
     run
+}
+
+fn show_packet_plan(ui: &mut Ui, plan: &SavedReadPacketPlan) {
+    ui.collapsing(format!("Packet plan ({})", plan.packets.len()), |ui| {
+        ui.small(format!(
+            "CIP limits · request {} bytes · reply {} bytes",
+            plan.request_limit_bytes, plan.reply_limit_bytes
+        ));
+        if plan.route_request_overhead_bytes != 0 {
+            ui.small(format!(
+                "Unconnected Send route and wrapper · {} bytes per request",
+                plan.route_request_overhead_bytes
+            ));
+        }
+        egui::Grid::new("saved-read-packet-plan")
+            .striped(true)
+            .show(ui, |ui| {
+                for label in [
+                    "Saved reads",
+                    "Request bytes",
+                    "Estimated reply bytes",
+                    "Unknown reply sizes",
+                ] {
+                    ui.strong(label);
+                }
+                ui.end_row();
+                for packet in &plan.packets {
+                    ui.label(format!(
+                        "{}–{}",
+                        packet.first_read,
+                        packet.first_read + packet.read_count - 1
+                    ));
+                    ui.label(packet.request_bytes.to_string());
+                    ui.label(packet.estimated_reply_bytes.to_string());
+                    ui.label(packet.replies_without_size.to_string());
+                    ui.end_row();
+                }
+            });
+        if plan
+            .packets
+            .iter()
+            .any(|packet| packet.replies_without_size != 0)
+        {
+            ui.small("For reads without a size hint, the estimate includes reply framing only.");
+        }
+    });
 }
 
 fn class3_open_name(size: Class3Size) -> &'static str {

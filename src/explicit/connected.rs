@@ -144,11 +144,10 @@ pub(super) fn run_connected_packet_sized(
     reads: Vec<SavedRead>,
     size: Class3Size,
 ) -> std::result::Result<ConnectedPacketBatch, String> {
-    let route = connection_route(&reads)?;
-    let limit = usize::from(size.bytes()) - 2;
-    let plan = PacketReads::plan(&reads, limit, limit)?;
+    let plan = PacketReads::plan(&reads, SavedReadMode::ConnectedPacket, size)?;
+    let route = plan.plan.route.as_ref();
     let ((results, failure), forward_close) =
-        with_connection(adapter, local, route.as_ref(), size, |connection| {
+        with_connection(adapter, local, route, size, |connection| {
             plan.execute(reads, |packet, requests| {
                 connection.exchange(packet, |data| decode_packet(data, requests))
             })
@@ -172,7 +171,7 @@ pub(super) fn run_connected_packet_sized(
                 local_ip: local,
                 results,
             },
-            route,
+            route: plan.plan.route,
             size,
             forward_close,
         },

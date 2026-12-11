@@ -85,7 +85,10 @@ pub use lldp_neighbor::{
     LldpPreemption, read_lldp_neighbor,
 };
 pub use manager_info::{CONNECTION_MANAGER_CLASS, ManagerInfo, read_manager_info};
-pub use multiple::{FailedReadPacket, run_saved_reads_packet};
+pub use multiple::{
+    FailedReadPacket, ReadPacketEstimate, SavedReadPacketPlan, plan_saved_read_packets,
+    run_saved_reads_packet,
+};
 pub use object_list::{ObjectList, read_object_list};
 pub use parameter_group::{
     PARAMETER_GROUP_CLASS, PARAMETER_GROUP_PAGE_SIZE, ParameterGroupContents, ParameterGroupMember,

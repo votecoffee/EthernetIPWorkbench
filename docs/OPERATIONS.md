@@ -575,6 +575,19 @@ The target must support Multiple Service Packet on its Class 3 connection. Both 
 
 Valid embedded replies and rejections appear in `results` in profile order. A whole-packet rejection or invalid reply stops the batch, retaining earlier results and the `packet_error`, `failed_packet`, and `forward_close` fields. Exit code 0 requires successful reads and a confirmed close.
 
+#### Preview packet sizes
+
+Choose either Multiple Service Packet mode in **Explore → Saved reads** and expand **Packet plan**. It shows the CIP limits and each packet’s one-based range of saved reads, total request bytes, estimated reply bytes, and count of unhinted replies. The request includes any Unconnected Send route and wrapper. In Class 3 mode the CIP limit excludes the two-byte connection sequence. Explore disables **Read all saved** if the packet plan is invalid.
+
+For the same preview without opening a connection, run:
+
+~~~powershell
+.\target\release\eipmaster-cli.exe read-saved-all .local\device.toml --multiple-service-packet --plan
+.\target\release\eipmaster-cli.exe read-saved-all .local\device.toml --connected --multiple-service-packet --plan
+~~~
+
+The CLI prints JSON from the same planner used for live reads. Exit code 0 means the profile could be packed before I/O. Device service support and actual reply lengths still need a live result. An unhinted reply contributes framing bytes only.
+
 #### Supply expected reply lengths
 
 Before saving a read in Explore, enable **Expected reply size for batching** and enter the maximum expected length of the full reply payload. For a TOML profile, add `reply_bytes` under the relevant `[[app.cip_reads]]` entry. For example, the Identity Object serial number uses `reply_bytes = 4`. Include all payload bytes, even when **Decode reply field** selects only a subset. The planner adds the packet and embedded reply headers and offset entries. Omit the hint for an unknown length. The planner then counts only that reply’s header and offset, so actual replies can still exceed the device or connection limit. The hint affects grouping and has no effect on decoding or the returned raw bytes.

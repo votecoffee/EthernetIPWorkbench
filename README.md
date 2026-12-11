@@ -175,6 +175,8 @@ The commands return JSON. A CIP rejection returns its general and extended statu
 
 Use **Explore → Saved reads → Read all saved** or CLI `read-saved-all` to run the requests in profile order on one registered session. The GUI's **Read mode** picker offers the same sequential, grouped and Class 3 modes as the CLI. Choose **Unconnected sequential** for a list with different routes or a mix of direct and routed requests. Expand **Saved read results** to inspect each reply or error. [Batch results](docs/OPERATIONS.md#run-all-saved-reads)
 
+In either Multiple Service Packet mode, expand **Packet plan** to review the packet layout before connecting. Add `--plan` to the CLI packet command for the same offline preview as JSON. [Preview packet sizes](docs/OPERATIONS.md#preview-packet-sizes)
+
 Choose **Save JSON** in **Saved read results** to keep the batch in the output directory configured in Logging.
 
 For targets that support unconnected Multiple Service Packet, add `--multiple-service-packet` to CLI `read-saved-all` to group reads into CIP requests sized for direct or shared-route batches. The JSON retains each decoded reply and CIP error. [Packet mode](docs/OPERATIONS.md#combine-reads-in-unconnected-packets)

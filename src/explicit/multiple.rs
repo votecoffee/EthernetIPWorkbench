@@ -1,7 +1,7 @@
 use super::{
-    EipError, Reader, ReplyHeader, Result, Route, RoutedReadError, SavedRead, SavedReadBatch,
-    SavedReadMode, SavedReadOutcome, SavedReadResult, cip_data, le16, protocol, read_message,
-    reply_body, validate_saved_reads,
+    Class3Size, EipError, Reader, ReplyHeader, Result, Route, RoutedReadError, SavedRead,
+    SavedReadBatch, SavedReadMode, SavedReadOutcome, SavedReadResult, cip_data,
+    connected::connection_path, le16, protocol, read_message, reply_body, validate_saved_reads,
 };
 use std::net::Ipv4Addr;
 
@@ -22,77 +22,154 @@ pub struct FailedReadPacket {
     pub reply_from: &'static str,
 }
 
+/// Offline estimate for one direct or routed Multiple Service Packet batch.
+#[derive(Debug, serde::Serialize)]
+pub struct SavedReadPacketPlan {
+    pub mode: SavedReadMode,
+    pub route: Option<Route>,
+    pub class3_size: Option<Class3Size>,
+    pub request_limit_bytes: usize,
+    pub reply_limit_bytes: usize,
+    pub route_request_overhead_bytes: usize,
+    pub packets: Vec<ReadPacketEstimate>,
+}
+
+/// One proposed packet. Read numbers are one-based and follow the saved order.
+#[derive(Debug, serde::Serialize)]
+pub struct ReadPacketEstimate {
+    pub first_read: usize,
+    pub read_count: usize,
+    /// CIP request bytes, with the Unconnected Send wrapper when used.
+    pub request_bytes: usize,
+    /// CIP reply estimate using any declared payload lengths.
+    pub estimated_reply_bytes: usize,
+    pub replies_without_size: usize,
+}
+
+impl ReadPacketEstimate {
+    fn new(index: usize, route_overhead: usize) -> Self {
+        Self {
+            first_read: index + 1,
+            read_count: 0,
+            request_bytes: MSP_REQUEST_HEADER + route_overhead,
+            estimated_reply_bytes: MSP_REPLY_HEADER,
+            replies_without_size: 0,
+        }
+    }
+
+    fn range(&self) -> std::ops::Range<usize> {
+        let start = self.first_read - 1;
+        start..start + self.read_count
+    }
+}
+
+/// Plan the packets without registering a session or sending data.
+pub fn plan_saved_read_packets(
+    reads: &[SavedRead],
+    mode: SavedReadMode,
+    size: Class3Size,
+) -> std::result::Result<SavedReadPacketPlan, String> {
+    PacketReads::plan(reads, mode, size).map(|batch| batch.plan)
+}
+
 pub(super) struct PacketReads {
     requests: Vec<Vec<u8>>,
-    groups: Vec<std::ops::Range<usize>>,
+    pub(super) plan: SavedReadPacketPlan,
 }
 
 impl PacketReads {
     pub(super) fn plan(
         reads: &[SavedRead],
-        request_limit: usize,
-        reply_limit: usize,
+        mode: SavedReadMode,
+        size: Class3Size,
     ) -> std::result::Result<Self, String> {
+        if reads.is_empty() {
+            return Err("The profile has no saved CIP reads".into());
+        }
+        validate_saved_reads(reads)?;
+        let route = mode.batch_route(reads)?.cloned();
+        let (limit, route_overhead, class3_size) = match mode {
+            SavedReadMode::Packet => (
+                UNCONNECTED_CIP_BUDGET,
+                // Encoded read paths and the packet offset table are word-aligned.
+                route.as_ref().map_or(0, |route| route.wrap(&[]).len()),
+                None,
+            ),
+            SavedReadMode::ConnectedPacket => {
+                connection_path(route.as_ref())?;
+                (usize::from(size.bytes()) - 2, 0, Some(size))
+            }
+            _ => return Err("Packet planning requires Multiple Service Packet mode".into()),
+        };
+
         let requests: Vec<_> = reads.iter().map(|entry| read_message(entry.path)).collect();
-        let mut groups = Vec::new();
-        let mut start = 0;
-        let mut request_bytes = MSP_REQUEST_HEADER;
-        let mut reply_bytes = MSP_REPLY_HEADER;
+        let mut packets = Vec::new();
+        let mut packet = ReadPacketEstimate::new(0, route_overhead);
         for (index, (read, request)) in reads.iter().zip(&requests).enumerate() {
             let request_cost = OFFSET_BYTES + request.len();
             let reply_cost =
                 OFFSET_BYTES + CIP_REPLY_HEADER + usize::from(read.reply_bytes.unwrap_or(0));
-            if request_bytes + request_cost > request_limit
-                || reply_bytes + reply_cost > reply_limit
+            if packet.request_bytes + request_cost > limit
+                || packet.estimated_reply_bytes + reply_cost > limit
             {
-                if index > start {
-                    groups.push(start..index);
+                if packet.read_count > 0 {
+                    packets.push(packet);
                 }
-                start = index;
-                request_bytes = MSP_REQUEST_HEADER;
-                reply_bytes = MSP_REPLY_HEADER;
-                if request_bytes + request_cost > request_limit {
+                packet = ReadPacketEstimate::new(index, route_overhead);
+                let request_bytes = packet.request_bytes + request_cost;
+                let reply_bytes = packet.estimated_reply_bytes + reply_cost;
+                if request_bytes > limit {
                     return Err(format!(
-                        "Saved read {:?} needs {} CIP request bytes in one packet. The limit is {request_limit} bytes.",
-                        read.name,
-                        request_bytes + request_cost
+                        "Saved read {:?} needs {request_bytes} CIP request bytes in one packet. The limit is {limit} bytes.",
+                        read.name
                     ));
                 }
-                if reply_bytes + reply_cost > reply_limit {
+                if reply_bytes > limit {
                     return Err(format!(
-                        "Saved read {:?} needs {} estimated CIP reply bytes in one packet. The limit is {reply_limit} bytes.",
-                        read.name,
-                        reply_bytes + reply_cost
+                        "Saved read {:?} needs {reply_bytes} estimated CIP reply bytes in one packet. The limit is {limit} bytes.",
+                        read.name
                     ));
                 }
             }
-            request_bytes += request_cost;
-            reply_bytes += reply_cost;
+            packet.request_bytes += request_cost;
+            packet.estimated_reply_bytes += reply_cost;
+            packet.read_count += 1;
+            packet.replies_without_size += usize::from(read.reply_bytes.is_none());
         }
-        if start < reads.len() {
-            groups.push(start..reads.len());
-        }
-        Ok(Self { requests, groups })
+        packets.push(packet);
+        Ok(Self {
+            requests,
+            plan: SavedReadPacketPlan {
+                mode,
+                route,
+                class3_size,
+                request_limit_bytes: limit,
+                reply_limit_bytes: limit,
+                route_request_overhead_bytes: route_overhead,
+                packets,
+            },
+        })
     }
 
     pub(super) fn execute<E>(
-        self,
+        &self,
         reads: Vec<SavedRead>,
         mut exchange: impl FnMut(&[u8], &[Vec<u8>]) -> std::result::Result<Vec<SavedReadOutcome>, E>,
     ) -> (Vec<SavedReadResult>, Option<(std::ops::Range<usize>, E)>) {
         let mut results = Vec::with_capacity(reads.len());
         let mut reads = reads.into_iter();
-        for group in self.groups {
-            let requests = &self.requests[group.clone()];
+        for packet in &self.plan.packets {
+            let range = packet.range();
+            let requests = &self.requests[range.clone()];
             match exchange(&request_packet(requests), requests) {
                 Ok(outcomes) => results.extend(
                     reads
                         .by_ref()
-                        .take(group.len())
+                        .take(packet.read_count)
                         .zip(outcomes)
                         .map(|(request, outcome)| SavedReadResult { request, outcome }),
                 ),
-                Err(error) => return (results, Some((group, error))),
+                Err(error) => return (results, Some((range, error))),
             }
         }
         (results, None)
@@ -112,6 +189,7 @@ impl FailedReadPacket {
 pub(super) struct UnconnectedPacketBatch {
     pub batch: SavedReadBatch,
     pub failure: Option<(std::ops::Range<usize>, RoutedReadError)>,
+    pub route: Option<Route>,
 }
 
 /// Run direct saved reads or reads with a shared route in unconnected Multiple Service Packets.
@@ -121,10 +199,9 @@ pub fn run_saved_reads_packet(
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
 ) -> std::result::Result<SavedReadBatch, String> {
-    let route = SavedReadMode::Packet.batch_route(&reads)?.cloned();
-    let packet = run_unconnected_packets(adapter, local, reads, route.as_ref())?;
+    let packet = run_unconnected_packets(adapter, local, reads)?;
     match packet.failure {
-        Some((_, error)) => Err(packet_error_message(route.as_ref(), &error)),
+        Some((_, error)) => Err(packet_error_message(packet.route.as_ref(), &error)),
         None => Ok(packet.batch),
     }
 }
@@ -133,19 +210,9 @@ pub(super) fn run_unconnected_packets(
     adapter: Ipv4Addr,
     local: Ipv4Addr,
     reads: Vec<SavedRead>,
-    route: Option<&Route>,
 ) -> std::result::Result<UnconnectedPacketBatch, String> {
-    if reads.is_empty() {
-        return Err("The profile has no saved CIP reads".into());
-    }
-    validate_saved_reads(&reads)?;
-    // Encoded read paths and the packet offset table are word-aligned.
-    let route_overhead = route.map_or(0, |route| route.wrap(&[]).len());
-    let plan = PacketReads::plan(
-        &reads,
-        UNCONNECTED_CIP_BUDGET.saturating_sub(route_overhead),
-        UNCONNECTED_CIP_BUDGET,
-    )?;
+    let plan = PacketReads::plan(&reads, SavedReadMode::Packet, Class3Size::default())?;
+    let route = plan.plan.route.as_ref();
     let mut reader = Reader::connect(adapter, local).map_err(|error| error.to_string())?;
     let (results, failure) = plan.execute(reads, |packet, requests| {
         reader.read_packet(packet, requests, route)
@@ -157,6 +224,7 @@ pub(super) fn run_unconnected_packets(
             results,
         },
         failure,
+        route: plan.plan.route,
     })
 }
 

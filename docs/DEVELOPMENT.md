@@ -130,6 +130,7 @@ Depend on the `assembly-scanner` library with `default-features = false` to omit
 - Use `explicit::run_saved_reads_packet` to pack direct saved reads or reads with one shared route into one unconnected Message Router request. Routed packets reuse the single-read Unconnected Send envelope and router/target reply distinction. Each valid embedded reply uses the same typed outcome as the sequential runner.
 - Use `explicit::run_saved_reads_connected` for one direct Class 3 batch or one batch with a shared route. It validates the reply connection ID and CIP sequence and reports the outcome of Forward_Close separately. The routed connection path contains port segments followed by the Message Router. The same path is used when closing.
 - Use `explicit::run_saved_reads_connected_packet` for size-aware Multiple Service Packets on one Class 3 connection. It shares the connection lifecycle and offset decoder with the other read modes.
+- Use `explicit::plan_saved_read_packets` with either Multiple Service Packet mode for offline limits, route overhead and per-packet estimates. Both live packet modes use that planner.
 - Use `explicit::run_saved_reads_with_class3_size` and a validated `Class3Size` for custom sizing. The previous entry points request 504 bytes. Class 3 and cyclic I/O share the Large Forward_Open encoder. Class 3 request and reply limits account for the two-byte sequence.
 
 ## Build and choose checks

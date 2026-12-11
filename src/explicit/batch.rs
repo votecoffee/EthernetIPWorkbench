@@ -93,7 +93,8 @@ impl SavedReadBatch {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SavedReadMode {
     #[default]
     Sequential,
@@ -187,11 +188,10 @@ pub fn run_saved_reads_with_class3_size(
                 None,
             ),
             SavedReadMode::Packet => {
-                let route = mode.batch_route(&reads)?.cloned();
-                let packet = run_unconnected_packets(adapter, local, reads, route.as_ref())?;
+                let packet = run_unconnected_packets(adapter, local, reads)?;
                 let (packet_error, failed_packet) = match packet.failure {
                     Some((_, error)) if packet.batch.results.is_empty() => {
-                        return Err(packet_error_message(route.as_ref(), &error));
+                        return Err(packet_error_message(packet.route.as_ref(), &error));
                     }
                     Some((range, error)) => {
                         let (error, reply_from) = match error {

@@ -1659,7 +1659,27 @@ def check_split_packets(exe, root, source):
             for index, name in enumerate(names)
         ), encoding="utf-8")
         flags = [packet_flag, "--connected"] if connected else [packet_flag]
-        result, peer = with_adapter(root, label, [exe, "read-saved-all", profile, *flags], mode)
+        command = [exe, "read-saved-all", profile, *flags]
+        preflight = subprocess.run([*command, "--plan"], capture_output=True, text=True,
+                                   timeout=4, creationflags=NO_WINDOW, check=True)
+        plan = json.loads(preflight.stdout)
+        assert plan["mode"] == ("connected_packet" if connected else "packet")
+        assert plan["route"] == route_path and plan["class3_size"] == (504 if connected else None)
+        limit = 502 if connected else 504
+        route_bytes = 30 if route_path and not connected else 0
+        assert plan["request_limit_bytes"] == plan["reply_limit_bytes"] == limit
+        assert plan["route_request_overhead_bytes"] == route_bytes
+        assert [p["read_count"] for p in plan["packets"]] == group_sizes
+        start = 1
+        for packet, count in zip(plan["packets"], group_sizes, strict=True):
+            assert packet == {
+                "first_read": start, "read_count": count,
+                "request_bytes": 8 + route_bytes + count * 10,
+                "estimated_reply_bytes": 6 + count * (6 + (hint or 0)),
+                "replies_without_size": count if hint is None else 0,
+            }
+            start += count
+        result, peer = with_adapter(root, label, command, mode)
         assert result.returncode == int(rejected or uses_embedded_rejection), (result.stdout, result.stderr)
         document = json.loads(result.stdout)
         rows = document["results"]
@@ -1687,9 +1707,10 @@ def check_split_packets(exe, root, source):
             assert "failed_packet" not in document and "packet_error" not in document
         packets = peer["connected_requests" if connected else "explicit_requests"]
         assert len(packets) == (2 if rejected else len(group_sizes))
-        for hex_packet, count in zip(packets, group_sizes):
+        for hex_packet, estimate in zip(packets, plan["packets"]):
             packet = bytes.fromhex(hex_packet)
-            assert len(packet) <= (502 if connected else 504)
+            count = estimate["read_count"]
+            assert len(packet) == estimate["request_bytes"] <= limit
             if route_path and not connected:
                 assert packet[0] == 0x52
                 size, = struct.unpack_from("<H", packet, 8)
@@ -1713,7 +1734,13 @@ def check_split_packets(exe, root, source):
                             capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
     assert result.returncode == 1 and not result.stdout
     assert "503 estimated CIP reply bytes" in result.stderr and "limit is 502 bytes" in result.stderr
-    print("Packet splitting verified direct, routed and Class 3 sizing, embedded results, and later failures.")
+    bad_plan = subprocess.run([exe, "read-saved-all", oversized, packet_flag, "--connected", "--plan"],
+                              capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
+    assert bad_plan.returncode == 1 and not bad_plan.stdout and bad_plan.stderr == result.stderr
+    sequential_plan = subprocess.run([exe, "read-saved-all", oversized, "--plan"],
+                                     capture_output=True, text=True, timeout=4, creationflags=NO_WINDOW)
+    assert sequential_plan.returncode == 1 and "--plan requires --multiple-service-packet" in sequential_plan.stderr
+    print("Offline packet plans matched direct, routed and Class 3 wire sizes and failed preflight consistently.")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

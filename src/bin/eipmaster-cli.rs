@@ -73,7 +73,7 @@ Usage:
   eipmaster-cli write-draft <draft.toml> [--verify | --inspect | --apply <vendor:type:product:serial>]
   eipmaster-cli write-receipt <receipt-or-check.json> [--check-current]
   eipmaster-cli read-saved <settings.toml> <name>
-  eipmaster-cli read-saved-all <settings.toml> [--multiple-service-packet] [--connected]
+  eipmaster-cli read-saved-all <settings.toml> [--multiple-service-packet] [--connected] [--plan]
   eipmaster-cli capture <settings.toml> <new-output-dir> <seconds> <vendor:type:product[:serial]>
   eipmaster-cli serve <settings.toml> <vendor:type:product[:serial]> [<seconds>]
   eipmaster-cli qualify <settings.toml> <new-output-dir> <direct|switched|loopback> <vendor:type:product:serial> [<loopback-seconds>]
@@ -547,20 +547,29 @@ fn run(args: &[OsString]) -> Result<bool, String> {
             )
         }
         [command, profile, options @ ..] if command == "read-saved-all" => {
-            let mode = match options {
-                [] => SavedReadMode::Sequential,
-                [option] if option == "--multiple-service-packet" => SavedReadMode::Packet,
-                [option] if option == "--connected" => SavedReadMode::Connected,
-                [first, second]
-                    if first == "--connected" && second == "--multiple-service-packet"
-                        || first == "--multiple-service-packet" && second == "--connected" =>
-                {
-                    SavedReadMode::ConnectedPacket
+            let (mut connected, mut grouped, mut preview) = (false, false, false);
+            for option in options {
+                match option.to_str() {
+                    Some("--connected") if !connected => connected = true,
+                    Some("--multiple-service-packet") if !grouped => grouped = true,
+                    Some("--plan") if !preview => preview = true,
+                    _ => return Err(USAGE.into()),
                 }
-                _ => return Err(USAGE.into()),
+            }
+            if preview && !grouped {
+                return Err("--plan requires --multiple-service-packet".into());
+            }
+            let mode = match (connected, grouped) {
+                (false, false) => SavedReadMode::Sequential,
+                (false, true) => SavedReadMode::Packet,
+                (true, false) => SavedReadMode::Connected,
+                (true, true) => SavedReadMode::ConnectedPacket,
             };
             let (settings, app) = settings_file::load_profile(Path::new(profile))?;
             let app = app.unwrap_or_default();
+            if preview {
+                return reads::show_packet_plan(&app.cip_reads, mode, app.cip_class3_size);
+            }
             reads::all(
                 settings.device_ip,
                 settings.local_ip,

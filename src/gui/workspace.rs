@@ -2223,6 +2223,39 @@ mod tests {
         assert_eq!(device.snapshot(), saved);
     }
 
+    #[test]
+    fn explore_previews_packet_groups_and_blocks_an_oversized_read_offline() {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.0);
+        let size = egui::vec2(1240.0, 1100.0);
+        let mut device =
+            explore_device(&[("Name", 7, None), ("Serial", 6, None), ("Vendor", 1, None)]);
+        for read in &mut device.preferences.cip_reads {
+            read.reply_bytes = Some(240);
+        }
+        click(&mut device, &ctx, size, "Saved reads");
+        click(&mut device, &ctx, size, "Unconnected sequential");
+        click(&mut device, &ctx, size, "Class 3 Multiple Service Packet");
+        click(&mut device, &ctx, size, "Packet plan (2)");
+        let labels = draw(&mut device, &ctx, size);
+        for expected in ["1–2", "3–3", "498", "252"] {
+            assert!(
+                labels.iter().any(|(text, _)| text == expected),
+                "{expected}"
+            );
+        }
+
+        device.preferences.cip_reads[0].reply_bytes = Some(491);
+        let labels = draw(&mut device, &ctx, size);
+        assert!(
+            labels
+                .iter()
+                .any(|(text, _)| text.contains("503 estimated CIP reply bytes"))
+        );
+        click(&mut device, &ctx, size, "Read all saved");
+        assert!(!device.explorer.busy() && device.connection.is_none());
+    }
+
     fn explore_connected_packet(
         adapter: &str,
         route: Option<&str>,
