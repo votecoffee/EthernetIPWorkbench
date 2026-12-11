@@ -29,6 +29,13 @@ LARGE_INPUT_MODES = ("large-keyed", "routed-io-large", "routed-io-multicast-larg
 EXTENDED_ROUTE = (b"\x01\x02\x1f\x0b\x2c\x01192.0.2.100\x00"
                   b"\x1f\x03\x34\x12\x00\x80\xfe\x00\x0f\x0f\x00\x07")
 MULTICAST_GROUP = "239.255.92.44"
+RPI_OPEN_REJECTIONS = {
+    "rpi-reject-both": struct.pack("<HBBII", 0x0112, 2, 4, 10_000, 100_000),
+    "rpi-reject-short": struct.pack("<HBBII", 0x0112, 2, 4, 10_000, 100_000)[:-2],
+    "rpi-reject-legacy": struct.pack("<H", 0x0111),
+    "rpi-reject-reserved": struct.pack("<HBBII", 0x0112, 14, 1, 20_000, 0),
+    "class3-routed-rpi-open-reject": struct.pack("<HBBII", 0x0112, 0, 3, 1234, 1_500_000),
+}
 
 
 def recv_exact(sock, length):
@@ -60,6 +67,13 @@ def rr_reply(cip, *extra):
     return struct.pack("<IHH", 0, 0, len(items)) + b"".join(
         struct.pack("<HH", code, len(data)) + data for code, data in items
     )
+
+
+def rejected_rpi_reply(service, mode, report):
+    ext = RPI_OPEN_REJECTIONS[mode]
+    assert "rpi_rejection_words" not in report
+    report["rpi_rejection_words"] = list(struct.unpack(f"<{len(ext) // 2}H", ext))
+    return rr_reply(bytes((service | 0x80, 0, 1, len(ext) // 2)) + ext)
 
 
 def sockaddr(address, port):
@@ -1144,7 +1158,7 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
     object_reader = next((reader for name, reader in object_readers.items() if mode.startswith(name)), None)
     report_explicit = (
         connected or explicit_write or mode == "saved-reads" or mode.startswith("multiple-service")
-        or object_reader is not None or mode == "size-reject-to"
+        or object_reader is not None or mode == "size-reject-to" or mode in RPI_OPEN_REJECTIONS
     )
     multicast_mode = mode.removeprefix("routed-io-")
     multicast = multicast_mode.startswith("multicast")
@@ -1335,6 +1349,8 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                         response = rr_reply(bytes.fromhex("DB 00 01 02 28 01 F8 01"))
                     elif mode == "class3-size-request-open-reject":
                         response = rr_reply(bytes.fromhex("D4 00 01 01 27 01"))
+                    elif mode in RPI_OPEN_REJECTIONS:
+                        response = rejected_rpi_reply(service, mode, report)
                     else:
                         response = rr_reply(bytes((service | 0x80, 0, 0, 0)) + reply)
                 elif service in (0x54, 0x5B) and object_class == 6:
@@ -1400,6 +1416,8 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                             "to_bytes": to_params & 0x1FF,
                         }
                         response = rr_reply(bytes.fromhex("D4 00 01 02 28 01 06 00"))
+                    elif mode in RPI_OPEN_REJECTIONS:
+                        response = rejected_rpi_reply(service, mode, report)
                     else:
                         ot_api, to_api = (1250, 1500) if mode in (
                             "different-api", "pause-different-api",
@@ -1630,6 +1648,7 @@ def main():
         "class3-asymmetric-standard-packet", "class3-routed-large-reply-packet", "class3-large-request-packet",
         "class3-asymmetric-reply-over-limit",
         "class3-routed-large-size-reply-open-reject", "class3-size-request-open-reject", "size-reject-to",
+        *RPI_OPEN_REJECTIONS,
         "class3-write", "class3-routed-large-write", "class3-write-open-reject",
         "class3-write-close-reject", "class3-write-bad-sequence", "class3-write-gui",
         "class3-write-gui-unconfirmed",

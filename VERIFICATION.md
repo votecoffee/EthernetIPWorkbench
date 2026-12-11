@@ -671,6 +671,12 @@ On Windows localhost, a Class 1 input-only profile requested 10 T→O wire bytes
 
 The routed Class 3 fixture rejected an 800-byte Large Forward_Open reply capacity with a reported 504-byte maximum. A direct standard open rejected the 80-byte request capacity without supplying a maximum. The CLI identified the respective directions and retained the route and raw CIP words where applicable. Each rejected open unregistered without entering cyclic I/O or sending connected reads. These results come from loopback fixtures. Verify the limits on the intended physical path.
 
+## Forward_Open RPI rejection diagnostics
+
+The Windows localhost Class 1 test requested 8,000 µs O→T and 1,000 µs T→O. The fixture returned `0x0112` with a minimum of 10,000 µs O→T and a required interval of 100,000 µs T→O. The CLI and headless GUI recorded the raw status, both requested intervals and both advice values. The failed capture kept the actual interval fields empty. A short `0x0112` reply, legacy `0x0111`, a reserved advice type and a zero advice value were also exercised.
+
+A routed Class 3 fixture reported an acceptable request interval and a 1,500,000 µs reply maximum. The CLI ignored the value paired with the acceptable-request type and showed the maximum alongside the fixed Class 3 request. Rejected opens unregistered without sending cyclic packets or connected reads. These cases use software fixtures. Actual bench behavior remains to be verified.
+
 ## CIP class inspection
 
 The Windows localhost fixture verified seven ordered Get_Attribute_Single requests at instance zero on one registered TCP session. Direct and routed runs decoded UINT fields and optional ID lists. The routed result kept target status `0x14` with extended word `0x0302`, and a separate router rejection retained `0x0311`. A short list kept its raw bytes and reported a decode error. A headless Explore check showed the routed class results, expanded the raw reply, and preserved the saved requests.

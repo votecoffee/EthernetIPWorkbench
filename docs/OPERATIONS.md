@@ -893,6 +893,14 @@ The wire sizes come from the actual request and include the two-byte sequence pl
 
 Class 1 capture reports and HTTP connection diagnostics expose `forward_open_size_rejection` with `service`, `extended_code`, `direction`, `requested_ot_bytes`, `requested_to_bytes`, and `reported_max_bytes`. Direction and maximum can be absent in TOML or null in HTTP. HTTP reports a null object when the rejection does not apply.
 
+### Diagnose a Forward_Open RPI rejection
+
+On a Class 1 setup failure, open **Diagnostics** or check the CLI capture report. For Class 3, check the Explore or CLI setup error. CIP extended status `0x0112` can carry separate advice for O→T and T→O. The app labels each direction as acceptable, alternate, minimum, maximum or required, according to the peer's type code. It retains unfamiliar type codes and the raw CIP words. Legacy `0x0111` can indicate an unsupported RPI or other connection timing, such as the timeout multiplier. [CIP data format](https://www.normsplash.com/Samples/AENOR/176993134/UNE-EN-61158-6-2-2014-en-2.pdf#page=11) · [Extended status descriptions](https://support.ptc.com/help/kepware/drivers/en/kepware/drivers/OMRONNJETHERNET/0x0001_Extended_Error_Codes.html)
+
+Class 1 capture reports and HTTP connection diagnostics include `forward_open_rpi_rejection` for these two codes. The object records the service, extended code and both requested RPIs in microseconds. When the six-word advice is usable, `peer_ot` and `peer_to` contain `type_code`, `kind` and any usable `interval_us`. The interval is omitted in TOML or null in HTTP for an accepted request, a reserved type or a zero advice value. Truncated advice leaves both directional fields unavailable.
+
+Review peer advice before editing the profile or reconnecting. The advice describes a rejected attempt. The Forward_Open actual packet intervals and observed spacing are populated only from a connection that reaches those stages.
+
 ### Inspect a live Class 1 connection
 
 ~~~powershell

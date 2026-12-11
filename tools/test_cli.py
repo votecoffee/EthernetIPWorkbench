@@ -370,6 +370,50 @@ def check_open_size_rejection(exe, root, source):
     print("Class 1 size rejection preserved the CIP words, wire sizes, and absent connection.")
 
 
+def check_open_rpi_rejections(exe, root, source):
+    profile = root / "rpi-rejection.toml"
+    source = source.replace("output_rpi_us = 1000", "output_rpi_us = 8000")
+    profile.write_text(source, encoding="utf-8")
+    cases = (
+        ("rpi-reject-both", 0x0112,
+         {"type_code": 2, "kind": "minimum", "interval_us": 10_000},
+         {"type_code": 4, "kind": "required", "interval_us": 100_000},
+         "Peer RPI advice O->T minimum 10000 µs, T->O required 100000 µs"),
+        ("rpi-reject-short", 0x0112, None, None, "Peer RPI advice unavailable or invalid"),
+        ("rpi-reject-legacy", 0x0111, None, None, None),
+        ("rpi-reject-reserved", 0x0112,
+         {"type_code": 14, "kind": "reserved"}, {"type_code": 1, "kind": "alternate"},
+         "Peer RPI advice O->T reserved advice type 14, T->O alternate interval value unavailable"),
+    )
+    for mode, code, ot, to, message in cases:
+        result, peer = with_adapter(
+            root, mode, [exe, "capture", profile, root / mode, "1", "0:12:1"], mode,
+            encoding="utf-8",
+        )
+        assert result.returncode == 1, (result.stdout, result.stderr)
+        report = tomllib.loads(result.stdout)
+        expected = {
+            "service": 0x54, "extended_code": code, "requested_ot_us": 8000, "requested_to_us": 1000,
+        }
+        if ot is not None:
+            expected.update(peer_ot=ot, peer_to=to)
+        assert report["forward_open_rpi_rejection"] == expected
+        assert "Timing rejected (requested RPI O->T 8000 µs, T->O 1000 µs)" in report["cip_error"]
+        raw = ", ".join(f"0x{word:04X}" for word in peer["rpi_rejection_words"])
+        assert f"extended [{raw}]" in report["cip_error"]
+        assert (peer["ot_requested_us"], peer["to_requested_us"]) == (8000, 1000)
+        if message:
+            assert message in report["cip_error"]
+        else:
+            assert "Peer RPI advice" not in report["cip_error"]
+        assert "forward_open_size_rejection" not in report and "forward_close" not in report
+        assert "actual_ot_us" not in report and "actual_to_us" not in report
+        assert report["accepted"] == report["sent"] == report["written"] == 0
+        assert peer["unregistered"] and not peer["forward_close"] and "cyclic_io" not in peer
+        assert profile.read_text(encoding="utf-8") == source
+    print("Class 1 RPI rejections preserved requests and decoded valid advice without starting I/O.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
@@ -536,6 +580,7 @@ def main():
     }
     assert "direction unavailable" in report["cip_error"]
     check_open_size_rejection(exe, root, legacy.read_text(encoding="utf-8"))
+    check_open_rpi_rejections(exe, root, PROFILE.read_text(encoding="utf-8"))
 
     delayed, adapter = with_adapter(
         root, "delayed-start", [*capture, root / "delayed-start", "1", "0:12:1"], "delayed-start"

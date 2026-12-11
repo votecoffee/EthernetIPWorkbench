@@ -71,6 +71,7 @@ fn connection_json(feed: &Feed, tracked: &TrackedConnection) -> Value {
         "identity_error": status.identity_error,
         "cip_error": status.cip_error,
         "forward_open_size_rejection": status.forward_open_size_rejection,
+        "forward_open_rpi_rejection": status.forward_open_rpi_rejection,
         "network_error": status.network_error,
     })
 }

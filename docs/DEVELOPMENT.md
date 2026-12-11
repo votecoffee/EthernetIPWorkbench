@@ -53,6 +53,7 @@ Start with [AGENTS.md](../AGENTS.md) and the [repository skill](../.agents/skill
 | src/explicit/multiple.rs | Multiple Service Packet encoding, decoding and direct or routed unconnected batches |
 | src/explicit/connected.rs | Shared Class 3 connection lifecycle for direct and routed explicit messages |
 | src/scanner.rs and src/scanner/ | Session lifecycle, Forward_Open/Close, cyclic workers and diagnostics |
+| src/scanner/open_diagnostics.rs | Shared Class 1 and Class 3 Forward_Open rejection decoder |
 | src/scanner/supervision.rs | Blocking read-only runner with identity-pinned reconnects |
 | src/deadline_wait.rs | Windows deadline wait resource |
 | src/capture.rs and src/capture/field_summary.rs | Bounded sample queue, CSV writer, rotation and summaries |

@@ -170,12 +170,10 @@ mod tests {
         assert!(device.connection.is_none());
     }
 
-    #[test]
-    #[ignore = "requires tools/loopback_adapter.py --mode size-reject-to"]
-    fn diagnostics_displays_and_saves_forward_open_size_rejection() {
-        let directory = crate::gui::tests::temporary("gui-open-size-rejection");
+    fn rejected_open_report(settings: model::Settings, expected_status: [&str; 2]) -> toml::Value {
+        let directory = crate::gui::tests::temporary("gui-open-rejection");
         let mut device = Device::new(1, None);
-        device.settings.input_run_idle = true;
+        device.settings = settings;
         device.preferences.directory = directory.display().to_string();
         device.start_capture();
         device.connect(&[]);
@@ -185,25 +183,61 @@ mod tests {
         device.tab = Tab::Diagnostics;
         let ctx = egui::Context::default();
         let labels = draw(&mut device, &ctx, egui::vec2(1240.0, 1100.0));
-        assert!(labels.iter().any(|(text, _)| {
-            text.contains("0x0128, 0x0006")
-                && text.contains("T->O size rejected (10 wire bytes requested)")
-        }));
+        assert!(
+            labels.iter().any(|(text, _)| expected_status
+                .iter()
+                .all(|expected| text.contains(*expected))),
+            "{expected_status:?}"
+        );
 
         device.stop_capture();
         let saved = device.save_run_report().unwrap();
-        let report: toml::Table = toml::from_str(&std::fs::read_to_string(saved).unwrap()).unwrap();
-        let connection = &report["connection"];
-        let detail = &connection["forward_open_size_rejection"];
-        assert_eq!(detail["direction"].as_str(), Some("target_to_originator"));
-        assert_eq!(detail["requested_to_bytes"].as_integer(), Some(10));
-        assert_eq!(detail["reported_max_bytes"].as_integer(), Some(6));
+        let mut report: toml::Table =
+            toml::from_str(&std::fs::read_to_string(saved).unwrap()).unwrap();
+        let connection = report.remove("connection").unwrap();
         assert!(connection.get("forward_close").is_none());
         drop(device);
         for entry in std::fs::read_dir(&directory).unwrap() {
             std::fs::remove_file(entry.unwrap().path()).unwrap();
         }
         std::fs::remove_dir(directory).unwrap();
+        connection
+    }
+
+    #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode size-reject-to"]
+    fn diagnostics_displays_and_saves_forward_open_size_rejection() {
+        let connection = rejected_open_report(
+            model::Settings {
+                input_run_idle: true,
+                ..Default::default()
+            },
+            [
+                "0x0128, 0x0006",
+                "T->O size rejected (10 wire bytes requested)",
+            ],
+        );
+        let detail = &connection["forward_open_size_rejection"];
+        assert_eq!(detail["direction"].as_str(), Some("target_to_originator"));
+        assert_eq!(detail["requested_to_bytes"].as_integer(), Some(10));
+        assert_eq!(detail["reported_max_bytes"].as_integer(), Some(6));
+    }
+
+    #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode rpi-reject-both"]
+    fn diagnostics_displays_and_saves_forward_open_rpi_rejection() {
+        let connection = rejected_open_report(
+            model::Settings {
+                output_rpi_us: 8000,
+                ..Default::default()
+            },
+            ["0x0112, 0x0402", "T->O required 100000 µs"],
+        );
+        assert!(connection.get("actual_to_us").is_none());
+        let detail = &connection["forward_open_rpi_rejection"];
+        assert_eq!(detail["requested_to_us"].as_integer(), Some(1000));
+        assert_eq!(detail["peer_ot"]["kind"].as_str(), Some("minimum"));
+        assert_eq!(detail["peer_to"]["interval_us"].as_integer(), Some(100_000));
     }
 
     fn explore_device(reads: &[(&str, u32, Option<&str>)]) -> Device {

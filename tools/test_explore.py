@@ -1961,6 +1961,26 @@ def check_class3_open_size_rejections(exe, root, source):
     print("Class 3 open rejections reported the correct direction and optional peer limit.")
 
 
+def check_class3_open_rpi_rejection(exe, root, source):
+    profile = root / "class3-routed-rpi-open-reject.toml"
+    profile.write_text(
+        source + '\n[app]\n[[app.cip_reads]]\nname = "Serial"\nroute = "1/3"\n'
+        'path = { class = 1, instance = 1, attribute = 6 }\n',
+        encoding="utf-8",
+    )
+    result, peer = with_adapter(root, "class3-routed-rpi-open-reject",
+                                [exe, "read-saved-all", profile, "--connected"],
+                                "class3-routed-rpi-open-reject", encoding="utf-8")
+    assert result.returncode == 1 and not result.stdout
+    assert "Class 3 Forward_Open via 1/3" in result.stderr and "0x0112" in result.stderr
+    assert "requested RPI O->T 2000000 µs, T->O 2000000 µs" in result.stderr
+    assert "O->T requested interval acceptable, T->O maximum 1500000 µs" in result.stderr
+    assert "1234 µs" not in result.stderr
+    assert peer["registrations"] == 1 and peer["unregistered"]
+    assert "connected_requests" not in peer and not peer["forward_close"]
+    print("Routed Class 3 exposed RPI rejection advice before any connected reads.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
@@ -2430,6 +2450,7 @@ def main():
     check_size_rejection_splits(exe, root, source)
     check_directional_class3_sizes(exe, root, source)
     check_class3_open_size_rejections(exe, root, source)
+    check_class3_open_rpi_rejection(exe, root, source)
 
     for label, route in (("direct", None), ("routed", multi_hop)):
         large = root / f"class3-large-{label}.toml"

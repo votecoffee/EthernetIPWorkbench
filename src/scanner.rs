@@ -101,12 +101,14 @@ impl Reconnect {
 pub use crate::explicit::read_identity;
 mod cyclic;
 mod diagnostics;
+mod open_diagnostics;
 mod supervision;
 mod udp;
 use cyclic::{produce, receive};
 #[cfg(test)]
 use diagnostics::Histogram;
 pub use diagnostics::*;
+pub use open_diagnostics::*;
 pub use supervision::{InputRunOptions, run_input};
 
 struct InputTimes {
@@ -419,6 +421,8 @@ impl Connection {
                             );
                             if let Some(size) = status.forward_open_size_rejection {
                                 message.push_str(&format!(" · {size}"));
+                            } else if let Some(rpi) = status.forward_open_rpi_rejection {
+                                message.push_str(&format!(" · {rpi}"));
                             }
                             status.cip_error = Some(message);
                         }
@@ -688,10 +692,12 @@ fn run(
     {
         let mut status = shared.status.lock().unwrap();
         status.forward_open_exchange_us = Some((open_completed - open_started).as_micros() as u64);
-        status.forward_open_size_rejection = open_result
-            .as_ref()
-            .err()
-            .and_then(|error| ForwardOpenSizeRejection::from_cip(service, &open, error));
+        if let Err(error) = &open_result {
+            status.forward_open_size_rejection =
+                ForwardOpenSizeRejection::from_cip(service, &open, error);
+            status.forward_open_rpi_rejection =
+                ForwardOpenRpiRejection::from_cip(service, &open, error);
+        }
     }
     let (body, envelope) = open_result?;
     let close = ForwardCloseRequest {

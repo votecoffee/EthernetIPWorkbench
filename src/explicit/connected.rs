@@ -291,6 +291,10 @@ pub(super) fn with_connection<T>(
             crate::scanner::ForwardOpenSizeRejection::from_cip(service, &open, &error)
         {
             message.push_str(&format!(" · {size}"));
+        } else if let Some(rpi) =
+            crate::scanner::ForwardOpenRpiRejection::from_cip(service, &open, &error)
+        {
+            message.push_str(&format!(" · {rpi}"));
         }
         message
     })?;

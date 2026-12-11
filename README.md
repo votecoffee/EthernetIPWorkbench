@@ -133,6 +133,8 @@ Choose **Connection Manager** in Explore, then select **Read connection counters
 
 For a Forward_Open size rejection, **Diagnostics** shows the affected direction when the peer identifies it, the requested wire size, and any reported maximum. Explore and the CLI also interpret these rejections for Class 3 connections. [Forward_Open size diagnostics](docs/OPERATIONS.md#diagnose-a-forward_open-size-rejection)
 
+For an RPI rejection, **Diagnostics** and the CLI show the requested intervals and any timing advice the peer supplied. Class 3 setup errors in Explore and the CLI use the same decoder. [Forward_Open timing diagnostics](docs/OPERATIONS.md#diagnose-a-forward_open-rpi-rejection)
+
 Open **Connection data** under the same preset to inspect one active connection on a supporting target. Enter its connection number or the three identifiers from Forward_Open. The CLI `connection-data` command returns the same record as JSON. [Connection data](docs/OPERATIONS.md#inspect-one-active-connection)
 
 For a running Workbench connection, **Diagnostics → Adapter connection record → Read active connection record** uses that scan's identifiers automatically. **Copy lookup selector** prepares the selector for the CLI.
