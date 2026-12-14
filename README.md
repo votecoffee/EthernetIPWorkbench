@@ -4,7 +4,7 @@
 
 Windows EtherNet/IP Class 1 scanner and CSV assembly logger.
 
-**[Download Windows x64](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.1/EthernetIPWorkbench-win-x64.zip)** · [Watch the loopback demo](#loopback-demo)
+**[Download Windows x64](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.2/EthernetIPWorkbench-win-x64.zip)** · [Watch the loopback demo](#loopback-demo)
 
 ![Assembly Scanner showing a live Class 1 loopback connection and decoded assembly inputs](docs/media/workbench.png)
 
@@ -25,9 +25,9 @@ EthernetIPWorkbench is the source repository for the Assembly Scanner desktop ap
 
 ### Portable Windows x64 preview
 
-- [Portable ZIP](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.1/EthernetIPWorkbench-win-x64.zip) with the GUI, CLI, sample profiles, and license notices. Extract it and follow the bundled [quick start](QUICKSTART.md).
-- [Standalone GUI executable](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.1/assembly-scanner.exe) for Windows x64.
-- [SHA-256 checksums](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.1/SHA256SUMS.txt) for both downloads.
+- [Portable ZIP](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.2/EthernetIPWorkbench-win-x64.zip) with the GUI, CLI, sample profiles, and license notices. Extract it and follow the bundled [quick start](QUICKSTART.md).
+- [Standalone GUI executable](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.2/assembly-scanner.exe) for Windows x64.
+- [SHA-256 checksums](https://github.com/votecoffee/EthernetIPWorkbench/releases/download/v0.1.2/SHA256SUMS.txt) for both downloads.
 
 To build the same package from a clean checkout matching `origin/main`, use Python 3.11 or newer and the toolchain below.
 
