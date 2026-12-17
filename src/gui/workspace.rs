@@ -143,6 +143,67 @@ mod tests {
     }
 
     #[test]
+    fn operator_window_can_be_entered_in_seconds() {
+        let mut device = Device::new(1, None);
+        device.toml_path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/samples/operator-loopback.toml"
+        )
+        .into();
+        device.load_profile();
+        assert!(device.error.is_none(), "{:?}", device.error);
+        let ctx = egui::Context::default();
+        let size = egui::vec2(1000.0, 700.0);
+        let current_window = |device: &Device| {
+            device
+                .preferences
+                .operator
+                .as_ref()
+                .unwrap()
+                .signal_stats
+                .as_ref()
+                .unwrap()
+                .window_ms
+        };
+        draw(&mut device, &ctx, size);
+        let labels = draw(&mut device, &ctx, size);
+        assert!(labels.iter().any(|(label, _)| label == "Averaging window"));
+        let old_value = labels
+            .iter()
+            .map(|(label, _)| label.as_str())
+            .find(|label| {
+                label
+                    .strip_suffix(" s")
+                    .is_some_and(|s| s.parse::<f64>() == Ok(1.0))
+            })
+            .expect("the averaging control displays seconds");
+
+        click(&mut device, &ctx, size, old_value);
+        let send = |device: &mut Device, event| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events: vec![event],
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| device.show(ctx, &[]));
+        };
+        send(&mut device, egui::Event::Text("2.375".into()));
+        assert_eq!(current_window(&device), 1000);
+        send(
+            &mut device,
+            egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        );
+        draw(&mut device, &ctx, size);
+        assert_eq!(current_window(&device), 2375);
+    }
+
+    #[test]
     fn edits_and_reviews_compatible_electronic_keying() {
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);

@@ -1214,8 +1214,27 @@ fn operator_profile_loads_at_startup_without_connecting_or_changing_preferences_
     assert!(!output.shapes.is_empty());
     assert_eq!(device.snapshot(), saved);
     assert!(device.connection.is_none());
+    assert!(device.set_operator_signal_window(99).is_err());
+    assert_eq!(device.snapshot(), saved);
+    device.set_operator_signal_window(2_500).unwrap();
+    let saved_profile = dir.join("adjusted.toml");
+    device.toml_path = saved_profile.to_string_lossy().into_owned();
+    device.save_profile(None);
+    assert!(device.error.is_none(), "{:?}", device.error);
+    device.load_profile();
+    let window = device
+        .preferences
+        .operator
+        .as_ref()
+        .unwrap()
+        .signal_stats
+        .as_ref()
+        .unwrap();
+    assert_eq!(window.window_ms, 2_500);
+    assert!(device.connection.is_none());
     drop(app);
     fs::remove_file(profile).unwrap();
+    fs::remove_file(saved_profile).unwrap();
     fs::remove_dir(dir).unwrap();
 }
 
@@ -1269,6 +1288,29 @@ fn operator_signal_stats_include_every_accepted_packet() {
     assert!(stats.peak_to_peak.is_some());
     assert!(stats.mean.is_finite());
     assert_eq!(device.tab, Tab::Operator);
+
+    let generation = device.generation;
+    device.set_operator_signal_window(100).unwrap();
+    poll_until(&mut device, |device| {
+        device
+            .status
+            .signal_stats
+            .is_some_and(|stats| stats.window_ms == 100 && stats.full_window)
+    });
+    let shortened = device.status.signal_stats.unwrap();
+    assert!(shortened.samples < device.status.valid as usize);
+    device.set_operator_signal_window(1_000).unwrap();
+    poll_until(&mut device, |device| {
+        device
+            .status
+            .signal_stats
+            .is_some_and(|stats| stats.window_ms == 1_000)
+    });
+    let expanded = device.status.signal_stats.unwrap();
+    assert!(expanded.samples > shortened.samples);
+    assert_eq!(device.status.gaps, 0);
+    assert_eq!(device.generation, generation);
+
     device.disconnect();
     poll_until(&mut device, |device| !device.link_busy());
     assert!(device.status.signal_stats.is_none());

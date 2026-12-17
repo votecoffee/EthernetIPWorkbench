@@ -1,5 +1,9 @@
 # Assembly Scanner 0.1.1 verification
 
+## Live operator averaging window
+
+The Windows release suite passed 67 tests. Headless UI coverage entered a window in seconds and verified that a saved profile reloaded the adjusted duration. With a localhost adapter, the operator session shortened the active window from 1 second to 100 ms and expanded it again in the same connection generation. The fixture confirmed Forward_Close. The expanded window reused available packet history.
+
 ## Operator rolling signal statistics
 
 The Windows release test suite passed 66 tests. The rolling-window tests covered repeated samples, timestamp-based expiration, a fresh window after a sequence gap, and the capacity-limited indicator. The separate localhost `operator_signal_stats_include_every_accepted_packet` test verified that the GUI session's initial window counted every accepted packet, including repeated values. The fixture confirmed Forward_Close. WT11 profile validation was offline.

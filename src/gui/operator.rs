@@ -466,22 +466,60 @@ impl Device {
         }
     }
 
-    fn show_signal_stats(&self, ui: &mut Ui, panel: &Panel) {
+    pub(super) fn set_operator_signal_window(&mut self, window_ms: u32) -> Result<(), String> {
+        if !(scanner::MIN_SIGNAL_WINDOW_MS..=scanner::MAX_SIGNAL_WINDOW_MS).contains(&window_ms) {
+            return Err("Signal window must be 100–10,000 ms".into());
+        }
+        let config = self
+            .preferences
+            .operator
+            .as_mut()
+            .and_then(|panel| panel.signal_stats.as_mut())
+            .ok_or("This profile has no rolling signal statistics")?;
+        if let Some(connection) = &self.connection {
+            connection.set_signal_window_ms(window_ms)?;
+        }
+        config.window_ms = window_ms;
+        Ok(())
+    }
+
+    fn show_signal_stats(&mut self, ui: &mut Ui, panel: &Panel) {
         let (Some(window), Some(readback)) = (&panel.signal_stats, panel.stats_readback()) else {
             return;
         };
-        let stats = self
-            .status
-            .signal_stats
-            .filter(|_| self.operator_input().is_some());
-        let seconds = f64::from(window.window_ms) / 1000.0;
-        let average = stats.map(|stats| readback.format_statistic(stats.mean));
-        let swing = stats
-            .and_then(|stats| stats.peak_to_peak)
-            .map(|value| readback.format_statistic(value));
+        let mut window_ms = window.window_ms;
+        let mut seconds = f64::from(window_ms) / 1000.0;
+        let bounds = f64::from(scanner::MIN_SIGNAL_WINDOW_MS) / 1000.0
+            ..=f64::from(scanner::MAX_SIGNAL_WINDOW_MS) / 1000.0;
+        let live = self.operator_input().is_some();
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.strong(format!("{} · {seconds} s", readback.label));
+                ui.strong(format!("{} statistics", readback.label));
+                let label = ui.label("Averaging window");
+                let changed = ui.add(egui::DragValue::new(&mut seconds)
+                    .range(bounds).speed(0.05).min_decimals(1).max_decimals(3)
+                    .suffix(" s").update_while_editing(false))
+                    .labelled_by(label.id)
+                    .on_hover_text("Drag to adjust or click to enter seconds. Applies to the display average and peak-to-peak.");
+                let requested_ms = (seconds * 1000.0).round() as u32;
+                if changed.changed() && requested_ms != window_ms {
+                    match self.set_operator_signal_window(requested_ms) {
+                        Ok(()) => window_ms = requested_ms,
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+            });
+            let stats = self.status.signal_stats
+                .filter(|stats| live && stats.window_ms == window_ms);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Average");
+                ui.monospace(stats.map_or_else(|| "—".into(), |stats| readback.format_statistic(stats.mean)));
+                ui.separator();
+                ui.label("Peak-to-peak").on_hover_text(
+                    "Highest minus lowest reading in the window. Load changes also contribute.",
+                );
+                ui.monospace(stats.and_then(|stats| stats.peak_to_peak)
+                    .map_or_else(|| "—".into(), |value| readback.format_statistic(value)));
                 if let Some(stats) = stats {
                     ui.small(format!("{} samples", stats.samples));
                     if stats.capacity_limited {
@@ -489,16 +527,9 @@ impl Device {
                     } else if !stats.full_window {
                         ui.small("Filling window");
                     }
+                } else if live {
+                    ui.small("Updating window");
                 }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Average");
-                ui.monospace(average.as_deref().unwrap_or("—"));
-                ui.separator();
-                ui.label("Peak-to-peak").on_hover_text(
-                    "Highest minus lowest reading in the window. Load changes also contribute.",
-                );
-                ui.monospace(swing.as_deref().unwrap_or("—"));
             });
         });
     }

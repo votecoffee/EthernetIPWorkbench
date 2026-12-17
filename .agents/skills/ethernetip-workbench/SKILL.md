@@ -44,7 +44,7 @@ For a supported target configuration layout, review the CLI `eds` report's `conf
 
 ## Choose the entry point
 
-- Use [operator panels and startup profiles](../../../docs/OPERATIONS.md#operator-panels-and-startup-profiles) for simplified station views. Loading the profile opens it offline. Use `[app.operator.signal_stats]` for a rolling average and peak-to-peak swing in the mapped readback's units. Verify identity and review live writes through the connection and operator controls.
+- Use [operator panels and startup profiles](../../../docs/OPERATIONS.md#operator-panels-and-startup-profiles) for simplified station views. Loading the profile opens it offline. Use `[app.operator.signal_stats]` for a rolling average and peak-to-peak swing in the mapped readback's units. Adjust both in **Operator → Averaging window** while connected. Verify identity and review live writes through the connection and operator controls.
 
 - Run CLI eds, validate or decode-input for offline work. validate returns connection validity and capture validity separately. Inspect both.
 - Use Explore or CLI discover, read and read-saved for approved discovery and read-only CIP inspection. For routed explicit reads, use the first bridge address and a documented port/link path. Use named TOML profiles to preserve saved requests. Use the development guide to reuse the Rust library without the GUI.

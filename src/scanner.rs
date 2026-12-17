@@ -104,7 +104,7 @@ mod diagnostics;
 mod open_diagnostics;
 mod operator_output;
 mod signal_stats;
-pub use signal_stats::{RollingInput, SignalStats};
+pub use signal_stats::{MAX_SIGNAL_WINDOW_MS, MIN_SIGNAL_WINDOW_MS, RollingInput, SignalStats};
 mod supervision;
 mod udp;
 use cyclic::{produce, receive};
@@ -214,6 +214,7 @@ pub struct Connection {
     pub send_timing: Arc<Mutex<SendTiming>>,
     input_times: Arc<InputTimes>,
     stop: Arc<AtomicBool>,
+    rolling_input: Option<Arc<signal_stats::Control>>,
     worker: Option<JoinHandle<()>>,
     requested: (u32, u32),
     writable_lengths: Option<RangeInclusive<usize>>,
@@ -496,7 +497,9 @@ impl Connection {
             send_timing: Arc::new(Mutex::new(SendTiming::default())),
             input_times: Arc::new(InputTimes::new()),
             publisher: observers.publisher,
-            rolling_input: observers.rolling_input,
+            rolling_input: observers
+                .rolling_input
+                .map(|input| Arc::new(signal_stats::Control::new(input))),
         };
         let requested = (settings.output_rpi_us, settings.input_rpi_us);
         let writable_lengths = if permit_writes && !settings.input_only {
@@ -575,6 +578,7 @@ impl Connection {
             tx_spacing: connection.tx_spacing,
             send_timing: connection.send_timing,
             input_times: connection.input_times,
+            rolling_input: connection.rolling_input,
             worker: Some(worker),
             requested,
             writable_lengths,
@@ -586,6 +590,15 @@ impl Connection {
     pub fn input_age(&self) -> Option<Duration> {
         self.input_times.age()
     }
+
+    /// Change the duration used by the receiver's next signal statistics snapshot.
+    pub fn set_signal_window_ms(&self, window_ms: u32) -> std::result::Result<(), String> {
+        self.rolling_input
+            .as_ref()
+            .ok_or("This connection has no rolling signal statistics")?
+            .set_window_ms(window_ms)
+    }
+
     pub fn stop(&self) {
         self.stop.store(true, Relaxed);
     }
@@ -629,7 +642,7 @@ struct Shared {
     send_timing: Arc<Mutex<SendTiming>>,
     input_times: Arc<InputTimes>,
     publisher: Option<Publisher>,
-    rolling_input: Option<RollingInput>,
+    rolling_input: Option<Arc<signal_stats::Control>>,
 }
 
 pub(crate) fn forward_close(session: &mut Session, request: &ForwardCloseRequest) -> Result<()> {
