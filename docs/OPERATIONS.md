@@ -18,6 +18,8 @@ Start in Device to choose an EDS/manual connection and read identity. Connect…
 
 Use Mappings for field definitions and CSV column selection, Outputs for staged writes, Integration for software feeds and Diagnostics for packet timing and errors. Profiles… opens saved TOML setups. Manage devices… holds rename/remove actions. Raw input bytes and advanced settings expand within their relevant tabs.
 
+On Windows, use **Browse…** in Profiles to choose a TOML before selecting **Load**, or **Save as…** to save to a new location. In Device, browse to an EDS or gzip bundle before selecting **Import**. In Logging, browse next to **Output directory** to set the shared folder for captures, reports and retrieved device files. You can also type or paste any of these paths.
+
 ## Discover and read
 
 Set the NIC address in Device. In Explore, choose **Discovery UDP** for a broadcast or unicast destination. **Discover** sends one ListIdentity datagram and collects replies for up to 2.2 seconds. The report deduplicates responders and counts malformed or unrelated datagrams. Broadcast discovery depends on the NIC, local firewall and adapter.
@@ -445,7 +447,7 @@ An applied Class 3 write reports `result.forward_close` when the scanner attempt
 
 #### Save and reopen a write draft
 
-In the write review, open **Save draft file**, enter a new TOML path, and select **Save write draft**. This validates the draft offline. To reuse it, open **Explore → Write drafts**, enter the path, and select **Open write draft**. The review opens at the adapter and NIC addresses from the file. The active device profile stays unchanged. Inspect the address, route and bytes, then select **Verify target identity** before sending.
+In the write review, open **Save draft file**, use **Choose path…** or enter a new TOML path, and select **Save write draft**. This validates the draft offline. To reuse it, open **Explore → Write drafts**, browse to the TOML, and select **Open write draft**. The review opens at the adapter and NIC addresses from the file. The active device profile stays unchanged. Inspect the address, route and bytes, then select **Verify target identity** before sending.
 
 The CLI can save or preview the same files offline. Use an existing directory and a new filename for the save.
 
@@ -482,7 +484,7 @@ A later match describes the bytes at the time of that check. An original unconfi
 
 #### Reopen a write receipt
 
-In **Explore → Saved write receipts**, enter a path to a completed GUI or CLI write receipt and select **Open receipt or check**. The panel shows the file path, recorded outcome, completion time when present, endpoint, reviewed identity, and staged bytes. Opening a file is offline.
+In **Explore → Saved write receipts**, browse to a completed GUI or CLI write receipt and select **Open receipt or check**. The panel shows the file path, recorded outcome, completion time when present, endpoint, reviewed identity, and staged bytes. Opening a file is offline.
 
 Select **Check receipt current value** to run the read-only follow-up against the saved endpoint. The check uses the recorded NIC, route, attribute, transport and identity. The panel displays the later comparison alongside the historical outcome.
 

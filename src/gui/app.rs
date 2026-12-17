@@ -207,7 +207,9 @@ impl Drop for App {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        file_picker::set_parent(ctx, _frame);
         let benchmarking = self.devices.iter().any(|device| device.bench.is_some());
         for device in &mut self.devices {
             device.poll();

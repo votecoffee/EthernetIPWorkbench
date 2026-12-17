@@ -25,6 +25,7 @@ mod benchmark;
 mod configuration;
 mod device;
 mod explore;
+mod file_picker;
 mod logging;
 mod mapping;
 mod monitor;

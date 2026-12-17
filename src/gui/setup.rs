@@ -1,4 +1,5 @@
 use super::*;
+use file_picker::Picker;
 
 fn rpi_range_summary(range: &eds::RpiRange, status: eds::RpiStatus) -> String {
     let bounds = match (range.min_us, range.max_us) {
@@ -31,11 +32,17 @@ impl Device {
                 {
                     self.replace_profile = None;
                 }
+                if file_picker::browse(ui, &mut self.toml_path, Picker::OpenToml, "Browse…") {
+                    self.replace_profile = None;
+                }
                 let named = !self.toml_path.trim().is_empty();
                 if ui.add_enabled(named, egui::Button::new("Load")).clicked() {
                     self.load_profile();
                 }
                 if ui.add_enabled(named, egui::Button::new("Save")).clicked() {
+                    self.save_profile(None);
+                }
+                if file_picker::browse(ui, &mut self.toml_path, Picker::SaveToml, "Save as…") {
                     self.save_profile(None);
                 }
             });
@@ -62,6 +69,7 @@ impl Device {
             ui.horizontal_wrapped(|ui| {
                 ui.label("EDS source");
                 ui.add(egui::TextEdit::singleline(&mut self.eds_path).hint_text("Path to an EDS file or gzip bundle"));
+                file_picker::browse(ui, &mut self.eds_path, Picker::OpenEds, "Browse…");
                 if self.selected.is_some()
                     && ui.button("Refresh EDS metadata")
                         .on_hover_text("Update the selected connection's EDS data and keep your current settings.")

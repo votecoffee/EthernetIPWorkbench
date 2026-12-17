@@ -6,7 +6,15 @@ impl Device {
         ui.add_enabled_ui(!self.capturing, |ui| {
             egui::Grid::new("capture").num_columns(2).show(ui, |ui| {
                 ui.label("Output directory");
-                ui.text_edit_singleline(&mut self.preferences.directory);
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut self.preferences.directory);
+                    file_picker::browse(
+                        ui,
+                        &mut self.preferences.directory,
+                        file_picker::Picker::Folder,
+                        "Browse…",
+                    );
+                });
                 ui.end_row();
                 ui.label("Stop after seconds (0 = manual)");
                 ui.add(

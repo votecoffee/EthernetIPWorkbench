@@ -1,6 +1,7 @@
 use super::*;
 use assembly_scanner::explicit::{ReadbackOutcome, SavedWriteReceipt, WriteDraft};
 use chrono::{DateTime, SecondsFormat, Utc};
+use file_picker::Picker;
 use serde_json::json;
 
 pub(super) struct Draft {
@@ -143,6 +144,7 @@ impl Explorer {
                         ui,
                         &mut self.write_draft_path,
                         "Path to a write draft TOML",
+                        Picker::OpenToml,
                         "Open write draft",
                     )
                 })
@@ -225,7 +227,13 @@ impl Explorer {
                         ui.small(format!("Saved {}", path.display()));
                     }
                     ui.add_enabled_ui(ready, |ui| {
-                        file_control(ui, &mut self.write_draft_path, "Path to a write draft TOML", "Save write draft")
+                        file_control(
+                            ui,
+                            &mut self.write_draft_path,
+                            "Path to a write draft TOML",
+                            Picker::SaveToml,
+                            "Save write draft",
+                        )
                     }).inner
                 }).body_returned.unwrap_or(false);
                 if let Some(notice) = &self.notice {
@@ -319,13 +327,25 @@ impl Explorer {
     }
 }
 
-pub(super) fn file_control(ui: &mut Ui, path: &mut String, hint: &str, button: &str) -> bool {
+pub(super) fn file_control(
+    ui: &mut Ui,
+    path: &mut String,
+    hint: &str,
+    picker: Picker,
+    button: &str,
+) -> bool {
     ui.horizontal_wrapped(|ui| {
         ui.add(
             egui::TextEdit::singleline(path)
                 .desired_width(280.0)
                 .hint_text(hint),
         );
+        let browse = if matches!(picker, Picker::SaveToml) {
+            "Choose path…"
+        } else {
+            "Browse…"
+        };
+        file_picker::browse(ui, path, picker, browse);
         ui.add_enabled(!path.trim().is_empty(), egui::Button::new(button))
             .clicked()
     })

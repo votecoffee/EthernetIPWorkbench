@@ -118,6 +118,7 @@ impl Panel {
                     ui,
                     &mut self.path,
                     "Path to a receipt or check JSON",
+                    file_picker::Picker::OpenJson,
                     "Open receipt or check",
                 )
             })
