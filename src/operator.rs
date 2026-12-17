@@ -1,7 +1,7 @@
 use crate::{
     explicit::{self, ReadPath},
     model::{CaptureField, Kind, Selection, Settings, Value},
-    scanner::IdentityPin,
+    scanner::{IdentityPin, RollingInput},
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,8 @@ pub struct Panel {
     pub title: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub readbacks: Vec<Readback>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal_stats: Option<SignalWindow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stability_field: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -35,6 +37,13 @@ pub struct Readback {
     pub unit: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignalWindow {
+    pub field: String,
+    pub window_ms: u32,
+}
+
 impl Readback {
     pub fn format(&self, value: Value<&[u8]>) -> String {
         let text = match (self.decimal_places, value) {
@@ -49,10 +58,24 @@ impl Readback {
             (Some(places), Value::Unsigned(count)) => fixed_decimal(count, places),
             (_, value) => value.to_string(),
         };
-        if self.unit.is_empty() {
-            text
+        self.with_unit(text)
+    }
+
+    pub fn format_statistic(&self, value: f64) -> String {
+        let text = if let Some(places) = self.decimal_places {
+            let units = value / 10_f64.powi(places.into());
+            format!("{units:.digits$}", digits = usize::from(places))
         } else {
-            format!("{text} {}", self.unit)
+            format!("{value:.3}")
+        };
+        self.with_unit(text)
+    }
+
+    fn with_unit(&self, value: String) -> String {
+        if self.unit.is_empty() {
+            value
+        } else {
+            format!("{value} {}", self.unit)
         }
     }
 }
@@ -255,6 +278,31 @@ impl Editor {
 }
 
 impl Panel {
+    pub fn stats_readback(&self) -> Option<&Readback> {
+        let field = &self.signal_stats.as_ref()?.field;
+        self.readbacks
+            .iter()
+            .find(|readback| &readback.field == field)
+    }
+
+    pub fn rolling_input(&self, cfg: &Settings) -> Result<Option<RollingInput>, String> {
+        let Some(signal) = &self.signal_stats else {
+            return Ok(None);
+        };
+        if self.stats_readback().is_none() {
+            return Err(format!(
+                "Signal field {:?} must reference a displayed readback",
+                signal.field
+            ));
+        }
+        let input = RollingInput {
+            selection: field(&cfg.capture_fields, &signal.field)?,
+            window_ms: signal.window_ms,
+        };
+        input.validate(cfg)?;
+        Ok(Some(input))
+    }
+
     pub fn validate(&self, cfg: &Settings) -> Result<(), String> {
         if self.title.trim().is_empty() {
             return Err("Enter an operator panel title".into());
@@ -270,6 +318,7 @@ impl Panel {
                 ));
             }
         }
+        self.rolling_input(cfg)?;
         if let Some(name) = &self.stability_field
             && field(&cfg.capture_fields, name)?.kind != Kind::Bool
         {
@@ -421,6 +470,8 @@ mod tests {
         };
         assert_eq!(readback.format(Value::Signed(6036)), "0.6036 kg");
         assert_eq!(readback.format(Value::Signed(-7)), "-0.0007 kg");
+        assert_eq!(readback.format_statistic(6036.75), "0.6037 kg");
+        assert_eq!(readback.format_statistic(9.0), "0.0009 kg");
         assert_eq!(
             readback.format(Value::Signed(i64::MIN)),
             "-922337203685477.5808 kg"

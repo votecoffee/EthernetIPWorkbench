@@ -1,5 +1,9 @@
 # Assembly Scanner 0.1.1 verification
 
+## Operator rolling signal statistics
+
+The Windows release test suite passed 66 tests. The rolling-window tests covered repeated samples, timestamp-based expiration, a fresh window after a sequence gap, and the capacity-limited indicator. The separate localhost `operator_signal_stats_include_every_accepted_packet` test verified that the GUI session's initial window counted every accepted packet, including repeated values. The fixture confirmed Forward_Close. WT11 profile validation was offline.
+
 ## Profile-driven operator panel
 
 On Windows x64 with Rust 1.93, the locked offline Rust suite passed 64 tests. The GUI tests exercised profile selection beside the executable, explicit profile precedence, and opening the operator view while disconnected. A separate localhost owner test captured the initial idle word, momentary command, and the updated idle word. The fixture recorded 25 outgoing packets with no sequence gaps or invalid packets and confirmed Forward_Close. The owner test is run with `tools/loopback_adapter.py --mode identity-then-owner` and `operator_command_returns_to_idle_on_the_wire --ignored`.

@@ -49,6 +49,10 @@ swap = "bytes_in_words"
 title = "Loopback station"
 stability_field = "low_bit"
 
+[app.operator.signal_stats]
+field = "counter"
+window_ms = 1000
+
 [[app.operator.readbacks]]
 label = "Count"
 field = "counter"

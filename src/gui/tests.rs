@@ -1185,9 +1185,15 @@ fn operator_profile_loads_at_startup_without_connecting_or_changing_preferences_
     app.load_startup(Ok(Some(profile.clone())));
     let device = &mut app.devices[0];
     assert_eq!(device.tab, Tab::Operator);
+    let panel = device.preferences.operator.as_ref().unwrap();
+    assert_eq!(panel.title, "Loopback station");
     assert_eq!(
-        device.preferences.operator.as_ref().unwrap().title,
-        "Loopback station"
+        panel
+            .rolling_input(&device.settings)
+            .unwrap()
+            .unwrap()
+            .window_ms,
+        1000
     );
     assert!(device.connection.is_none());
     assert!(device.capture.is_none());
@@ -1238,4 +1244,33 @@ fn operator_command_returns_to_idle_on_the_wire() {
     sent.recv_timeout(Duration::from_secs(3)).unwrap();
     assert_eq!(connection.output_bytes(), [0x12, 0x35]);
     expect_owner_closed(&mut device);
+}
+
+#[test]
+#[ignore = "requires tools/loopback_adapter.py --mode normal on localhost"]
+fn operator_signal_stats_include_every_accepted_packet() {
+    let mut device = Device::new(1, None);
+    device.toml_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/samples/operator-loopback.toml"
+    )
+    .into();
+    device.load_profile();
+    assert!(device.error.is_none(), "{:?}", device.error);
+    device.settings.input_rpi_us = 8000;
+    device.settings.output_rpi_us = 8000;
+    device.connect(&[]);
+    poll_until(&mut device, |device| device.status.signal_stats.is_some());
+    let stats = device.status.signal_stats.unwrap();
+    assert!(device.status.valid > 1);
+    assert_eq!(device.status.gaps, 0);
+    assert_eq!(stats.samples as u64, device.status.valid);
+    assert!(!stats.full_window);
+    assert!(stats.peak_to_peak.is_some());
+    assert!(stats.mean.is_finite());
+    assert_eq!(device.tab, Tab::Operator);
+    device.disconnect();
+    poll_until(&mut device, |device| !device.link_busy());
+    assert!(device.status.signal_stats.is_none());
+    assert!(device.status.forward_close.as_ref().unwrap().is_confirmed());
 }

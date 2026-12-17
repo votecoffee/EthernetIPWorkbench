@@ -32,10 +32,13 @@ Start with [the loopback operator profile](../samples/operator-loopback.toml). E
 | --- | --- |
 | `[app.operator]` | Set the title and optionally reference a Boolean input mapping as `stability_field`. |
 | `[[app.operator.readbacks]]` | Reference an existing input mapping by `field`. Set a label, unit, and optional decimal placement for counts. CSV retains the original values. |
+| `[app.operator.signal_stats]` | Add a rolling average and peak-to-peak range. Set `field` to a displayed numeric readback and `window_ms` to 100–10,000. The cards use the readback's engineering units. |
 | `[[app.operator.actions]]` | Set a label and a documented command, or show an unavailable control with the reason. Command fields are `output`, `value`, `idle`, `hold_ms`, and optional `require_stable`. |
 | `[app.operator.settings_read]` | Read a documented CIP attribute into named field selections. Specify `path`, exact `reply_bytes`, and `fields`. The operator requests a read and sees the snapshot age. |
 | `[[app.operator.editors]]` | Edit a mapped integer output with explicit `min` and `max`. Optionally use a snapshot `readback`, labeled `choices`, a `requires` comparison, or an `apply_command` for the adapter's commit word. |
 | `[app.operator.output_seed]` | Require a readback-derived initial output before opening a fixed-size owner connection. Define `copies` from the settings reply and `require_zero` ranges for any truncated words. Bytes outside the copy ranges start at zero. |
+
+Signal statistics use every accepted new input packet within the time window, including repeated values. Peak-to-peak is the maximum minus the minimum, so load changes contribute along with noise. The panel shows the sample count and marks a filling or capacity-limited window. A packet sequence gap, invalid numeric value, or reconnect starts a fresh window. Display statistics run on the PC and leave CSV values and device filtering intact.
 
 On a control profile, read and verify identity first. If the profile mirrors device settings into its initial output, use **Read settings** and **Stage current settings** before reviewing the owner connection. Send operations require fresh cyclic inputs from the verified device and review of the exact byte change. After an edit, read settings again to confirm the result. A pulse transmits the command for the configured minimum hold, then returns the command field to idle. The return-to-idle notification reports local transmission. Use the adapter's readbacks to confirm its response.
 

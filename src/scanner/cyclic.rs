@@ -254,6 +254,9 @@ pub(super) fn receive(
     let mut seen = 0u64;
     let mut status = shared.status.lock().unwrap().clone();
     let mut spacing = Histogram::new(reply.t_to_o_actual_rpi_us);
+    let mut signal = shared
+        .rolling_input
+        .map(|config| signal_stats::Window::new(config, reply.t_to_o_actual_rpi_us));
     let mut publish = started;
     let result = loop {
         if shared.stop.load(Relaxed) {
@@ -313,6 +316,9 @@ pub(super) fn receive(
                             status.input.clear();
                             status.input.extend_from_slice(bytes);
                             status.input_run = run;
+                            if let Some(signal) = &mut signal {
+                                signal.record(stamp, bytes, delta != 1);
+                            }
                             if let Some(publisher) = &shared.publisher {
                                 publisher.record(stamp, generation, seq, cip, bytes);
                             }
@@ -349,11 +355,13 @@ pub(super) fn receive(
         }
         if stamp - publish >= Duration::from_millis(100) {
             status.spacing = spacing.snapshot();
+            status.signal_stats = signal.as_mut().and_then(|signal| signal.snapshot(stamp));
             publish_receive_status(shared, &mut status, cfg.selection);
             publish = stamp;
         }
     };
     status.spacing = spacing.snapshot();
+    status.signal_stats = None;
     publish_receive_status(shared, &mut status, cfg.selection);
     result
 }

@@ -77,7 +77,7 @@ Start with [AGENTS.md](../AGENTS.md) and the [repository skill](../.agents/skill
 | tools/benchmark_integration.py | Paired localhost capture timing and software-feed observation counts |
 | tools/package_windows.py | Clean-commit Windows build, manifest and license bundle |
 
-`src/operator.rs` validates reusable operator panel declarations and seeds owner output from verified settings snapshots. `src/gui/operator.rs` renders the panel, reviews changes and dispatches explicit reads off the GUI thread. `src/gui/startup.rs` resolves the optional startup profile. `src/scanner/operator_output.rs` applies a reviewed pulse and returns it to idle in the cyclic sender.
+`src/scanner/signal_stats.rs` keeps a bounded, preallocated history for an optional operator signal. It decodes each accepted packet and publishes statistics with receive diagnostics. `src/operator.rs` validates reusable operator panel declarations and seeds owner output from verified settings snapshots. `src/gui/operator.rs` renders the panel, reviews changes and dispatches explicit reads off the GUI thread. `src/gui/startup.rs` resolves the optional startup profile. `src/scanner/operator_output.rs` applies a reviewed pulse and returns it to idle in the cyclic sender.
 
 ## Data and lifecycle contracts
 

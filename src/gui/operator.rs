@@ -394,6 +394,8 @@ impl Device {
             ui.label("Waiting for live inputs");
         }
 
+        self.show_signal_stats(ui, &panel);
+
         let blocked = self.operator_target().err();
         ui.horizontal_wrapped(|ui| {
             for action in &panel.actions {
@@ -462,6 +464,43 @@ impl Device {
                 self.error = Some(error);
             }
         }
+    }
+
+    fn show_signal_stats(&self, ui: &mut Ui, panel: &Panel) {
+        let (Some(window), Some(readback)) = (&panel.signal_stats, panel.stats_readback()) else {
+            return;
+        };
+        let stats = self
+            .status
+            .signal_stats
+            .filter(|_| self.operator_input().is_some());
+        let seconds = f64::from(window.window_ms) / 1000.0;
+        let average = stats.map(|stats| readback.format_statistic(stats.mean));
+        let swing = stats
+            .and_then(|stats| stats.peak_to_peak)
+            .map(|value| readback.format_statistic(value));
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(format!("{} · {seconds} s", readback.label));
+                if let Some(stats) = stats {
+                    ui.small(format!("{} samples", stats.samples));
+                    if stats.capacity_limited {
+                        ui.colored_label(AMBER, "Window limited by sample capacity");
+                    } else if !stats.full_window {
+                        ui.small("Filling window");
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Average");
+                ui.monospace(average.as_deref().unwrap_or("—"));
+                ui.separator();
+                ui.label("Peak-to-peak").on_hover_text(
+                    "Highest minus lowest reading in the window. Load changes also contribute.",
+                );
+                ui.monospace(swing.as_deref().unwrap_or("—"));
+            });
+        });
     }
 
     fn operator_settings(&mut self, ui: &mut Ui, panel: &Panel, blocked: Option<&str>) {

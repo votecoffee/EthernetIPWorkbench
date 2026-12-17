@@ -220,6 +220,7 @@ pub struct Status {
     pub last_input: Option<Instant>,
     pub input: Vec<u8>,
     pub value: Option<Value>,
+    pub signal_stats: Option<super::SignalStats>,
     pub input_run: Option<bool>,
     pub valid: u64,
     pub gaps: u64,

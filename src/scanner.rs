@@ -103,6 +103,8 @@ mod cyclic;
 mod diagnostics;
 mod open_diagnostics;
 mod operator_output;
+mod signal_stats;
+pub use signal_stats::{RollingInput, SignalStats};
 mod supervision;
 mod udp;
 use cyclic::{produce, receive};
@@ -194,6 +196,12 @@ fn snapshot(
         send_spacing,
         send_timing,
     }
+}
+
+#[derive(Clone, Default)]
+pub struct InputObservers {
+    pub publisher: Option<Publisher>,
+    pub rolling_input: Option<RollingInput>,
 }
 
 pub struct Connection {
@@ -433,7 +441,33 @@ impl Connection {
         expected: Option<ExpectedIdentity>,
         publisher: Option<Publisher>,
     ) -> std::result::Result<Self, String> {
+        Self::start_with_observers(
+            settings,
+            slot,
+            generation,
+            schedule,
+            permit_writes,
+            expected,
+            InputObservers {
+                publisher,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn start_with_observers(
+        settings: Settings,
+        slot: Slot,
+        generation: u64,
+        schedule: Schedule,
+        permit_writes: bool,
+        expected: Option<ExpectedIdentity>,
+        observers: InputObservers,
+    ) -> std::result::Result<Self, String> {
         settings.validate()?;
+        if let Some(rolling_input) = observers.rolling_input {
+            rolling_input.validate(&settings)?;
+        }
         if !permit_writes && !settings.input_only_without_writes() {
             return Err(
                 "Confirm bench ownership, configuration and output permission first".into(),
@@ -461,7 +495,8 @@ impl Connection {
             tx_spacing: Arc::new(Mutex::new(Spacing::default())),
             send_timing: Arc::new(Mutex::new(SendTiming::default())),
             input_times: Arc::new(InputTimes::new()),
-            publisher,
+            publisher: observers.publisher,
+            rolling_input: observers.rolling_input,
         };
         let requested = (settings.output_rpi_us, settings.input_rpi_us);
         let writable_lengths = if permit_writes && !settings.input_only {
@@ -594,6 +629,7 @@ struct Shared {
     send_timing: Arc<Mutex<SendTiming>>,
     input_times: Arc<InputTimes>,
     publisher: Option<Publisher>,
+    rolling_input: Option<RollingInput>,
 }
 
 pub(crate) fn forward_close(session: &mut Session, request: &ForwardCloseRequest) -> Result<()> {

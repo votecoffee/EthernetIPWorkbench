@@ -351,14 +351,21 @@ impl Device {
     ) -> Result<(), String> {
         let generation = self.generation + 1;
         let schedule = self.preferences.schedule;
-        let connection = Connection::start_with_publisher(
+        let rolling_input = match &self.preferences.operator {
+            Some(panel) => panel.rolling_input(&settings)?,
+            None => None,
+        };
+        let connection = Connection::start_with_observers(
             settings.clone(),
             self.slot.clone(),
             generation,
             schedule,
             permit_writes,
             pin.map(ExpectedIdentity::Device),
-            self.integration.as_ref().map(Integration::publisher),
+            scanner::InputObservers {
+                publisher: self.integration.as_ref().map(Integration::publisher),
+                rolling_input,
+            },
         )?;
         self.generation = generation;
         self.clear_operator_readbacks();
