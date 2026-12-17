@@ -29,10 +29,12 @@ mod file_picker;
 mod logging;
 mod mapping;
 mod monitor;
+mod operator;
 mod outputs;
 mod run_report;
 mod setup;
 mod software;
+mod startup;
 use app::App;
 use benchmark::Benchmark;
 mod workspace;
@@ -83,6 +85,13 @@ pub fn run() -> eframe::Result {
     } else {
         Vec::new()
     };
+    let startup = if benchmarks.is_empty() {
+        std::env::current_exe()
+            .map_err(|error| format!("Could not locate the Workbench executable: {error}"))
+            .and_then(|exe| startup::profile(&args, &exe))
+    } else {
+        Ok(None)
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1240.0, 860.0])
@@ -104,7 +113,16 @@ pub fn run() -> eframe::Result {
             style.visuals.selection.bg_fill = Color32::from_rgb(22, 83, 87);
             style.spacing.item_spacing = egui::vec2(9.0, 7.0);
             cc.egui_ctx.set_style_of(egui::Theme::Dark, style);
-            Ok(Box::new(App::new(benchmarks, Workspace::path())))
+            let mut app = App::new(
+                benchmarks,
+                if matches!(startup, Ok(Some(_))) {
+                    None
+                } else {
+                    Workspace::path()
+                },
+            );
+            app.load_startup(startup);
+            Ok(Box::new(app))
         }),
     )
 }
@@ -113,6 +131,7 @@ struct Device {
     id: u64,
     name: String,
     tab: Tab,
+    operator: operator::Runtime,
     profile_dialog: bool,
     connect_dialog: bool,
     explorer: explore::Explorer,

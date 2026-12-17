@@ -1170,3 +1170,72 @@ fn named_profile_loads_preferences_and_requires_confirmation_to_replace() {
     fs::remove_file(path).unwrap();
     fs::remove_dir(directory).unwrap();
 }
+
+#[test]
+fn operator_profile_loads_at_startup_without_connecting_or_changing_preferences_file() {
+    let dir = temporary("operator-load");
+    fs::create_dir(&dir).unwrap();
+    let profile = dir.join("operator.toml");
+    fs::write(
+        &profile,
+        include_str!("../../samples/operator-loopback.toml"),
+    )
+    .unwrap();
+    let mut app = super::app::App::new(Vec::new(), None);
+    app.load_startup(Ok(Some(profile.clone())));
+    let device = &mut app.devices[0];
+    assert_eq!(device.tab, Tab::Operator);
+    assert_eq!(
+        device.preferences.operator.as_ref().unwrap().title,
+        "Loopback station"
+    );
+    assert!(device.connection.is_none());
+    assert!(device.capture.is_none());
+    assert!(!device.writes_confirmed);
+
+    let saved = device.snapshot();
+    let context = egui::Context::default();
+    let output = context.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 700.0),
+            )),
+            ..Default::default()
+        },
+        |ctx| device.show(ctx, &[]),
+    );
+    assert!(!output.shapes.is_empty());
+    assert_eq!(device.snapshot(), saved);
+    assert!(device.connection.is_none());
+    drop(app);
+    fs::remove_file(profile).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+#[ignore = "requires tools/loopback_adapter.py --mode identity-then-owner on localhost"]
+fn operator_command_returns_to_idle_on_the_wire() {
+    let mut device = read_loopback_owner_identity();
+    device.writes_confirmed = true;
+    device.connect(&[]);
+    poll_until(&mut device, |device| device.status.valid >= 8);
+    let connection = device.connection.as_ref().unwrap();
+    assert!(
+        connection
+            .pulse_reviewed_output(&[99, 99], vec![0xaa, 0xff], Duration::from_millis(50))
+            .is_err()
+    );
+    let sent = connection
+        .pulse_output_then(
+            &[0x12, 0x34],
+            vec![0xaa, 0xff],
+            vec![0x12, 0x35],
+            Duration::from_millis(80),
+        )
+        .unwrap();
+    assert!(connection.apply_output(vec![0x77, 0x88]).is_err());
+    sent.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(connection.output_bytes(), [0x12, 0x35]);
+    expect_owner_closed(&mut device);
+}

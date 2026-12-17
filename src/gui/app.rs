@@ -64,6 +64,26 @@ impl App {
         app
     }
 
+    pub(super) fn load_startup(&mut self, startup: Result<Option<PathBuf>, String>) {
+        let device = &mut self.devices[self.selected];
+        match startup {
+            Ok(Some(path)) => {
+                device.error = None;
+                device.toml_path = path.to_string_lossy().into_owned();
+                device.load_profile();
+                if device.error.is_none() {
+                    device.name = path
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                }
+            }
+            Ok(None) => {}
+            Err(error) => device.error = Some(error),
+        }
+    }
+
     pub(super) fn add_device(&mut self) {
         self.devices.push(Device::new(self.next_id, None));
         self.next_id += 1;
@@ -213,6 +233,7 @@ impl eframe::App for App {
         let benchmarking = self.devices.iter().any(|device| device.bench.is_some());
         for device in &mut self.devices {
             device.poll();
+            device.poll_operator();
             device.benchmark();
         }
         if benchmarking && self.devices.iter().all(|device| device.bench.is_none()) {

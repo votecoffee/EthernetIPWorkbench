@@ -102,6 +102,7 @@ pub use crate::explicit::read_identity;
 mod cyclic;
 mod diagnostics;
 mod open_diagnostics;
+mod operator_output;
 mod supervision;
 mod udp;
 use cyclic::{produce, receive};
@@ -198,6 +199,7 @@ fn snapshot(
 pub struct Connection {
     pub status: Arc<Mutex<Status>>,
     pub output: Arc<Mutex<Vec<u8>>>,
+    pulse: Option<Arc<Mutex<Option<operator_output::Pulse>>>>,
     pub tx: Arc<AtomicU64>,
     pub skipped: Arc<AtomicU64>,
     pub tx_spacing: Arc<Mutex<Spacing>>,
@@ -244,11 +246,100 @@ impl Connection {
 
     /// Replace the payload within the configured length bounds on an authorized owner session.
     pub fn apply_output(&self, bytes: Vec<u8>) -> std::result::Result<(), String> {
+        self.replace_output(None, bytes)
+    }
+
+    /// Replace the exact output buffer reviewed by the operator.
+    pub fn apply_reviewed_output(
+        &self,
+        prior: &[u8],
+        bytes: Vec<u8>,
+    ) -> std::result::Result<(), String> {
+        self.replace_output(Some(prior), bytes)
+    }
+
+    fn replace_output(
+        &self,
+        prior: Option<&[u8]>,
+        bytes: Vec<u8>,
+    ) -> std::result::Result<(), String> {
+        self.check_output(bytes.len())?;
+        let pulse = self
+            .pulse
+            .as_ref()
+            .expect("writable sessions have pulse state")
+            .lock()
+            .unwrap();
+        if pulse.is_some() {
+            return Err("Wait for the current command to return to idle".into());
+        }
+        let mut output = self.output.lock().unwrap();
+        if prior.is_some_and(|prior| prior != *output) {
+            return Err("The reviewed output buffer changed".into());
+        }
+        *output = bytes;
+        Ok(())
+    }
+
+    /// Assert a reviewed payload for a bounded time, then send the original idle buffer.
+    /// The returned receiver reports local transmission of idle, independent of device acknowledgment.
+    pub fn pulse_reviewed_output(
+        &self,
+        prior: &[u8],
+        bytes: Vec<u8>,
+        hold: Duration,
+    ) -> std::result::Result<std::sync::mpsc::Receiver<()>, String> {
+        self.pulse_output_then(prior, bytes, prior.to_vec(), hold)
+    }
+
+    /// Transmit an asserted payload and switch to its reviewed idle payload.
+    pub fn pulse_output_then(
+        &self,
+        prior: &[u8],
+        bytes: Vec<u8>,
+        idle: Vec<u8>,
+        hold: Duration,
+    ) -> std::result::Result<std::sync::mpsc::Receiver<()>, String> {
+        self.check_output(bytes.len())?;
+        if prior.len() != bytes.len()
+            || idle.len() != bytes.len()
+            || idle == bytes
+            || !(Duration::from_millis(20)..=Duration::from_secs(2)).contains(&hold)
+        {
+            return Err(
+                "A pulse needs different same-length bytes and a hold of 20–2000 ms".into(),
+            );
+        }
+        let mut pending = self
+            .pulse
+            .as_ref()
+            .expect("writable sessions have pulse state")
+            .lock()
+            .unwrap();
+        if pending.is_some() {
+            return Err("A command is already in progress".into());
+        }
+        if prior != *self.output.lock().unwrap() {
+            return Err("The reviewed output buffer changed".into());
+        }
+        let (done, result) = std::sync::mpsc::channel();
+        *pending = Some(operator_output::Pulse {
+            base: prior.to_vec(),
+            data: bytes,
+            idle,
+            hold,
+            started: None,
+            done,
+        });
+        Ok(result)
+    }
+
+    fn check_output(&self, len: usize) -> std::result::Result<(), String> {
         let lengths = self
             .writable_lengths
             .as_ref()
             .ok_or("Output requires an authorized owner session")?;
-        if !lengths.contains(&bytes.len()) {
+        if !lengths.contains(&len) {
             return Err(format!(
                 "Applied output length must be within {}–{} bytes",
                 lengths.start(),
@@ -258,7 +349,6 @@ impl Connection {
         if self.stop.load(Relaxed) || self.status.lock().unwrap().state != "Receiving" {
             return Err("Output session is not receiving".into());
         }
-        *self.output.lock().unwrap() = bytes;
         Ok(())
     }
 
@@ -364,6 +454,7 @@ impl Connection {
                 ..Status::default()
             })),
             output: Arc::new(Mutex::new(settings.output()?)),
+            pulse: (permit_writes && !settings.input_only).then(|| Arc::new(Mutex::new(None))),
             stop: Arc::new(AtomicBool::new(false)),
             tx: Arc::new(AtomicU64::new(0)),
             skipped: Arc::new(AtomicU64::new(0)),
@@ -401,6 +492,9 @@ impl Connection {
                     expected,
                     &mut shared,
                 );
+                if let Some(pending) = &shared.pulse {
+                    pending.lock().unwrap().take();
+                }
                 let mut status = shared.status.lock().unwrap();
                 if let Err(error) = result {
                     status.state = "Error";
@@ -439,6 +533,7 @@ impl Connection {
         Ok(Self {
             status: connection.status,
             output: connection.output,
+            pulse: connection.pulse,
             stop: connection.stop,
             tx: connection.tx,
             skipped: connection.skipped,
@@ -491,6 +586,7 @@ impl Drop for Connection {
 struct Shared {
     status: Arc<Mutex<Status>>,
     output: Arc<Mutex<Vec<u8>>>,
+    pulse: Option<Arc<Mutex<Option<operator_output::Pulse>>>>,
     stop: Arc<AtomicBool>,
     tx: Arc<AtomicU64>,
     skipped: Arc<AtomicU64>,

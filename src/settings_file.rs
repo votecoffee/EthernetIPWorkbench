@@ -35,6 +35,8 @@ pub struct Preferences {
     pub cip_split_on_size_rejection: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cip_reads: Vec<crate::explicit::SavedRead>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operator: Option<crate::operator::Panel>,
 }
 
 impl Default for Preferences {
@@ -53,6 +55,7 @@ impl Default for Preferences {
             cip_unconnected_packet_limit: UnconnectedPacketLimit::default(),
             cip_split_on_size_rejection: false,
             cip_reads: Vec::new(),
+            operator: None,
         }
     }
 }
@@ -110,8 +113,12 @@ pub fn load_named_profile(path: &Path) -> Result<NamedProfile, String> {
         if let Some(app) = &preferences {
             crate::explicit::validate_saved_reads(&app.cip_reads)?;
         }
+        let settings = toml::Value::Table(table).try_into()?;
+        if let Some(panel) = preferences.as_ref().and_then(|app| app.operator.as_ref()) {
+            panel.validate(&settings)?;
+        }
         Ok(NamedProfile {
-            settings: toml::Value::Table(table).try_into()?,
+            settings,
             preferences,
             eds_profile,
         })
@@ -129,6 +136,9 @@ pub fn profile_text_with_eds(
     eds_profile: Option<&eds::Profile>,
 ) -> Result<String, String> {
     settings.validate()?;
+    if let Some(panel) = &preferences.operator {
+        panel.validate(settings)?;
+    }
     preferences.integration.validate_for(settings)?;
     crate::explicit::validate_saved_reads(&preferences.cip_reads)?;
     if preferences.directory.trim().is_empty() {

@@ -1,11 +1,20 @@
 use super::*;
 
 impl Device {
+    fn select_default_tab(&mut self) {
+        self.tab = if self.preferences.operator.is_some() {
+            Tab::Operator
+        } else {
+            Tab::Device
+        };
+    }
+
     pub(super) fn new(id: u64, bench: Option<Benchmark>) -> Self {
         let mut device = Self {
             id,
             name: format!("Device {id}"),
             tab: Tab::Device,
+            operator: operator::Runtime::default(),
             profile_dialog: false,
             connect_dialog: false,
             explorer: explore::Explorer::default(),
@@ -103,6 +112,7 @@ impl Device {
         device.toml_path = saved.profile_path;
         device.profiles = saved.eds_profiles;
         device.selected = saved.selected_eds;
+        device.select_default_tab();
         device
     }
 
@@ -145,6 +155,7 @@ impl Device {
             || self.capturing
             || self.bench.is_some()
             || self.identity_task.is_some()
+            || self.operator.reading()
             || self.explorer.busy()
     }
 
@@ -159,7 +170,11 @@ impl Device {
                 self.settings = profile.settings;
                 if let Some(preferences) = profile.preferences {
                     self.preferences = preferences;
+                } else {
+                    self.preferences.operator = None;
                 }
+                self.operator = operator::Runtime::default();
+                self.select_default_tab();
                 self.notice = if let Some(eds_profile) = profile.eds_profile {
                     self.profiles = vec![eds_profile];
                     self.selected = Some(0);
@@ -218,6 +233,7 @@ impl Device {
         }
     }
     pub(super) fn reset_endpoint_status(&mut self) {
+        self.clear_operator_readbacks();
         self.integration_counters = None;
         self.verified_identity = None;
         self.identity_task = None;
@@ -301,6 +317,7 @@ impl Device {
                 );
             }
             s.validate()?;
+            self.check_operator_connect(&s, pin)?;
             if !self.writes_confirmed && !s.input_only_without_writes() {
                 return Err(
                     "Confirm bench ownership, configuration and output permission first".into(),
@@ -313,7 +330,11 @@ impl Device {
                 return Err(error);
             }
             self.reconnect = pin.filter(|_| auto_reconnect).map(Reconnect::new);
-            self.tab = Tab::Inputs;
+            self.tab = if self.preferences.operator.is_some() {
+                Tab::Operator
+            } else {
+                Tab::Inputs
+            };
             Ok(())
         })();
         self.bench_confirmed = false;
@@ -340,6 +361,7 @@ impl Device {
             self.integration.as_ref().map(Integration::publisher),
         )?;
         self.generation = generation;
+        self.clear_operator_readbacks();
         if self.capturing {
             self.capture_run.track(generation);
         }
@@ -355,6 +377,7 @@ impl Device {
     }
 
     pub(super) fn disconnect(&mut self) {
+        self.clear_operator_readbacks();
         self.reconnect = None;
         self.notice = None;
         if let Some(connection) = &self.connection {

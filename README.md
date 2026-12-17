@@ -79,6 +79,8 @@ Each device has its own tabbed workspace. Connection state, Connect/Disconnect, 
 
 **Connect…** opens a review window with the selected identity, staged output/configuration bytes and required authorizations. A successful connection selects Inputs. **Record CSV…** opens Logging, where capture can be armed before connecting. **Stop capture and flush** is also available above every tab.
 
+For a simplified station display, load a TOML with an [operator panel](docs/OPERATIONS.md#operator-panels-and-startup-profiles). Put the profile next to the executable as `assembly-scanner.toml` to open it at startup, or pass `--profile` with its path.
+
 Use **Profiles…** to load/save a named TOML setup. Use **Manage devices…** to rename or remove a setup. Configuration and advanced timing, raw input bytes, and buffer/file rotation expand only when needed.
 
 ### Discover adapters and read CIP objects

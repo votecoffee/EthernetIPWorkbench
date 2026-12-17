@@ -20,6 +20,25 @@ Use Mappings for field definitions and CSV column selection, Outputs for staged 
 
 On Windows, use **Browse…** in Profiles to choose a TOML before selecting **Load**, or **Save as…** to save to a new location. In Device, browse to an EDS or gzip bundle before selecting **Import**. In Logging, browse next to **Output directory** to set the shared folder for captures, reports and retrieved device files. You can also type or paste any of these paths.
 
+## Operator panels and startup profiles
+
+A profile can add an **Operator** view through `[app.operator]`. The view opens on load and keeps connection and capture controls within reach. **Workbench tools** opens the full configuration tabs.
+
+Open a profile explicitly with `assembly-scanner.exe --profile "C:\path\station.toml"`. Without arguments, the app checks beside its executable for `assembly-scanner.toml`, then for a single TOML file. With several TOMLs and no preferred file, it reports the ambiguity. A startup profile opens offline in a separate session, so the normal remembered workspace remains available on a later launch.
+
+Start with [the loopback operator profile](../samples/operator-loopback.toml). Edit these tables to build a station panel.
+
+| TOML field or table | Purpose |
+| --- | --- |
+| `[app.operator]` | Set the title and optionally reference a Boolean input mapping as `stability_field`. |
+| `[[app.operator.readbacks]]` | Reference an existing input mapping by `field`. Set a label, unit, and optional decimal placement for counts. CSV retains the original values. |
+| `[[app.operator.actions]]` | Set a label and a documented command, or show an unavailable control with the reason. Command fields are `output`, `value`, `idle`, `hold_ms`, and optional `require_stable`. |
+| `[app.operator.settings_read]` | Read a documented CIP attribute into named field selections. Specify `path`, exact `reply_bytes`, and `fields`. The operator requests a read and sees the snapshot age. |
+| `[[app.operator.editors]]` | Edit a mapped integer output with explicit `min` and `max`. Optionally use a snapshot `readback`, labeled `choices`, a `requires` comparison, or an `apply_command` for the adapter's commit word. |
+| `[app.operator.output_seed]` | Require a readback-derived initial output before opening a fixed-size owner connection. Define `copies` from the settings reply and `require_zero` ranges for any truncated words. Bytes outside the copy ranges start at zero. |
+
+On a control profile, read and verify identity first. If the profile mirrors device settings into its initial output, use **Read settings** and **Stage current settings** before reviewing the owner connection. Send operations require fresh cyclic inputs from the verified device and review of the exact byte change. After an edit, read settings again to confirm the result. A pulse transmits the command for the configured minimum hold, then returns the command field to idle. The return-to-idle notification reports local transmission. Use the adapter's readbacks to confirm its response.
+
 ## Discover and read
 
 Set the NIC address in Device. In Explore, choose **Discovery UDP** for a broadcast or unicast destination. **Discover** sends one ListIdentity datagram and collects replies for up to 2.2 seconds. The report deduplicates responders and counts malformed or unrelated datagrams. Broadcast discovery depends on the NIC, local firewall and adapter.

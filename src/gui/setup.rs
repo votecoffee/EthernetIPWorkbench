@@ -472,12 +472,13 @@ impl Device {
                 pin.serial
             ));
         }
-        let needs_routed_pin =
-            !route.is_empty() && !self.settings.input_only && self.verified_identity.is_none();
+        let needs_owner_pin = (!route.is_empty() || self.preferences.operator.is_some())
+            && !self.settings.input_only
+            && self.verified_identity.is_none();
         if self.identity_task.is_some() {
             ui.small("Reading identity…");
-        } else if needs_routed_pin {
-            ui.small("Read and verify the routed target before connecting as owner.");
+        } else if needs_owner_pin {
+            ui.small("Read and verify the target before connecting as owner.");
             if let Some(error) = &self.status.identity_error {
                 ui.colored_label(AMBER, error);
             }
@@ -488,7 +489,7 @@ impl Device {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
-                    self.identity_task.is_none() && !needs_routed_pin,
+                    self.identity_task.is_none() && !needs_owner_pin,
                     egui::Button::new("Connect"),
                 )
                 .clicked()

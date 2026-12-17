@@ -55,7 +55,8 @@ pub(super) fn produce(
         sequence = sequence.wrapping_add(1);
         packet[10..14].copy_from_slice(&sequence.to_le_bytes());
         packet[18..20].copy_from_slice(&(sequence as u16).to_le_bytes());
-        let end = {
+        let (end, transmission) = {
+            let pending = shared.pulse.as_ref().map(|pulse| pulse.lock().unwrap());
             let output = shared.output.lock().unwrap();
             if !lengths.contains(&output.len()) {
                 return Err(protocol(
@@ -63,8 +64,19 @@ pub(super) fn produce(
                 ));
             }
             let end = data_start + output.len();
-            packet[data_start..end].copy_from_slice(&output);
-            end
+            let destination = &mut packet[data_start..end];
+            let transmission = if let Some(pulse) = pending.as_deref().and_then(Option::as_ref) {
+                if *output != pulse.base {
+                    return Err(protocol(
+                        "The output buffer changed during an operator pulse",
+                    ));
+                }
+                operator_output::prepare(&output, Some(pulse), Instant::now(), destination)
+            } else {
+                destination.copy_from_slice(&output);
+                operator_output::Transmission::Idle
+            };
+            (end, transmission)
         };
         let connected_len = (end - 18) as u16;
         packet[16..18].copy_from_slice(&connected_len.to_le_bytes());
@@ -75,6 +87,15 @@ pub(super) fn produce(
         timing.max_send_call_us = timing.max_send_call_us.max(call_time.as_micros() as u64);
         timing.send_calls_at_or_over_rpi += u64::from(call_time >= period);
         result?;
+        if !matches!(transmission, operator_output::Transmission::Idle) {
+            let mut pending = shared
+                .pulse
+                .as_ref()
+                .expect("transmitted pulse")
+                .lock()
+                .unwrap();
+            operator_output::sent(&mut pending, &shared.output, transmission, stamp);
+        }
         timing
             .first_send_after_open_us
             .get_or_insert_with(|| (stamp - open_completed).as_micros() as u64);

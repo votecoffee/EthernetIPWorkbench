@@ -579,6 +579,29 @@ impl Drop for Session {
         }
     }
 }
+pub(crate) fn read_verified_attribute(
+    cfg: &Settings,
+    expected: IdentityPin,
+    path: ReadPath,
+) -> std::result::Result<Vec<u8>, String> {
+    path.validate()?;
+    let route = cfg.parsed_io_route()?;
+    let mut session = Session::open(cfg.device_ip, cfg.local_ip).map_err(|e| e.to_string())?;
+    if identity(&mut session, route.as_ref())
+        .map_err(|e| e.to_string())?
+        .pin()
+        != expected
+    {
+        return Err("Settings read found a different adapter".into());
+    }
+    match &route {
+        Some(route) => session
+            .read_routed(path, route)
+            .map_err(|error| error.to_string()),
+        None => session.read(path).map_err(|error| error.to_string()),
+    }
+}
+
 pub fn read_identity(cfg: &Settings) -> std::result::Result<Identity, String> {
     let route = cfg.parsed_io_route()?;
     let mut session = Session::open(cfg.device_ip, cfg.local_ip).map_err(|e| e.to_string())?;

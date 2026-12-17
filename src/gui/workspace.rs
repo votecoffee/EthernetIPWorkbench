@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) enum Tab {
+    Operator,
     #[default]
     Device,
     Explore,
@@ -2908,6 +2909,7 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
+            Self::Operator => "Operator",
             Self::Device => "Device",
             Self::Explore => "Explore",
             Self::Inputs => "Inputs",
@@ -2960,8 +2962,17 @@ impl Device {
                 self.alerts(ui);
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
-                    for tab in Tab::ALL {
-                        ui.selectable_value(&mut self.tab, tab, tab.label());
+                    if self.preferences.operator.is_some() {
+                        ui.selectable_value(&mut self.tab, Tab::Operator, Tab::Operator.label());
+                        let expanded = self.tab != Tab::Operator;
+                        if ui.selectable_label(expanded, "Workbench tools").clicked() {
+                            self.tab = if expanded { Tab::Operator } else { Tab::Device };
+                        }
+                    }
+                    if self.tab != Tab::Operator {
+                        for tab in Tab::ALL {
+                            ui.selectable_value(&mut self.tab, tab, tab.label());
+                        }
                     }
                 });
             });
@@ -2982,6 +2993,7 @@ impl Device {
                             );
                         }
                         match self.tab {
+                            Tab::Operator => self.show_operator(ui),
                             Tab::Device => self.setup(ui),
                             Tab::Explore => self.explore(ui),
                             Tab::Inputs => {

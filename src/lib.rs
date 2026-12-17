@@ -6,6 +6,7 @@ mod encapsulation;
 pub mod explicit;
 pub mod integration;
 pub mod model;
+pub mod operator;
 pub mod preflight;
 pub mod scanner;
 pub mod settings_file;

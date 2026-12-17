@@ -1,5 +1,11 @@
 # Assembly Scanner 0.1.1 verification
 
+## Profile-driven operator panel
+
+On Windows x64 with Rust 1.93, the locked offline Rust suite passed 64 tests. The GUI tests exercised profile selection beside the executable, explicit profile precedence, and opening the operator view while disconnected. A separate localhost owner test captured the initial idle word, momentary command, and the updated idle word. The fixture recorded 25 outgoing packets with no sequence gaps or invalid packets and confirmed Forward_Close. The owner test is run with `tools/loopback_adapter.py --mode identity-then-owner` and `operator_command_returns_to_idle_on_the_wire --ignored`.
+
+The shipped loopback panel and the private 64-byte bench profiles passed the Workbench offline validator. A synthetic 64-byte input confirmed signed net, gross and peak decoding and the stability bit. WT11 command and filter behavior still requires a physical owner test.
+
 ## Windows build and upstream review
 
 The package was built and run on Windows 11 Pro x64 build 26200 with an Intel Core Ultra 7 155H, using Rust 1.99.1 and the x64 MSVC toolchain. The PE header identifies a Windows GUI x64 executable. The import table uses Windows system DLLs and OpenGL. The application test suite passed five tests. The published ethernetip-connections 0.1.1 crate passed its 27 unit tests on the same Windows host.
