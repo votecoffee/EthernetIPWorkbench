@@ -2747,28 +2747,42 @@ path = { class = 4, instance = 101, attribute = 3 }
         device
     }
 
-    #[test]
-    fn operator_owner_action_requires_identity_and_a_fresh_output_seed() {
+    fn configure_operator_output_seed(device: &mut Device) {
         use assembly_scanner::operator::{CopyRange, OutputSeed, SettingsRead};
 
-        let mut device = operator_owner_review_device();
-        device.connect_dialog = true;
         let panel = device.preferences.operator.as_mut().unwrap();
         panel.settings_read = Some(SettingsRead {
-            path: ReadPath { class: 4, instance: 101, attribute: Some(3) },
-            reply_bytes: 2,
+            path: ReadPath {
+                class: 4,
+                instance: 101,
+                attribute: Some(3),
+            },
+            reply_bytes: 3,
             fields: vec![],
         });
         panel.output_seed = Some(OutputSeed {
-            copies: vec![CopyRange { input_offset: 0, output_offset: 0, bytes: 2 }],
+            copies: vec![CopyRange {
+                input_offset: 1,
+                output_offset: 0,
+                bytes: 2,
+            }],
             require_zero: vec![],
         });
+    }
+
+    #[test]
+    fn operator_owner_action_requires_identity_and_a_fresh_output_seed() {
+        let mut device = operator_owner_review_device();
+        configure_operator_output_seed(&mut device);
+        device.connect_dialog = true;
         let ctx = egui::Context::default();
         let size = egui::vec2(1100.0, 900.0);
         draw(&mut device, &ctx, size);
         let labels = draw(&mut device, &ctx, size);
         assert!(labels.iter().any(|(text, _)| text == "Connect as owner"));
-        assert!(!labels.iter().any(|(text, _)| text == "Ownership and these output/configuration writes are authorized"));
+        assert!(!labels.iter().any(|(text, _)| {
+            text == "Ownership and these output/configuration writes are authorized"
+        }));
         click(&mut device, &ctx, size, "Connect as owner");
         assert!(device.connection.is_none());
 
@@ -2777,33 +2791,111 @@ path = { class = 4, instance = 101, attribute = 3 }
             serial: 0x12345678,
         });
         let labels = draw(&mut device, &ctx, size);
-        for control in ["Read settings", "Stage current settings"] {
-            assert!(labels.iter().any(|(text, _)| text == control));
-        }
+        assert!(
+            labels
+                .iter()
+                .any(|(text, _)| text == "Read and stage current settings")
+        );
         click(&mut device, &ctx, size, "Connect as owner");
         assert!(device.connection.is_none());
-        assert!(device.error.as_deref().is_some_and(|error| error.contains("Read current settings")));
+        assert!(device.error.is_none());
         assert!(!device.writes_confirmed);
     }
 
     #[test]
-    #[ignore = "requires tools/loopback_adapter.py --mode identity-then-owner on localhost"]
+    #[ignore = "requires tools/loopback_adapter.py --mode operator-seeded-owner on localhost"]
     fn operator_connect_as_owner_authorizes_the_reviewed_connection() {
+        use assembly_scanner::operator::{Action, Command};
+
         let mut device = operator_owner_review_device();
-        device.begin_identity_read();
-        crate::gui::tests::poll_until(&mut device, |device| device.identity_task.is_none());
+        configure_operator_output_seed(&mut device);
+        device.settings.config_size = 0;
+        device.settings.config_hex.clear();
+        device.preferences.operator.as_mut().unwrap().quick_connect = Some(IdentityPin {
+            key: (0, 12, 1),
+            serial: 0x12345678,
+        });
+        device.settings.output_hex = "00 34".into();
+        let seed = device.preferences.operator.as_mut().unwrap().output_seed.as_mut().unwrap();
+        seed.copies[0].input_offset = 2;
+        seed.copies[0].output_offset = 1;
+        seed.copies[0].bytes = 1;
+        device.settings.output_fields.push(model::CaptureField {
+            name: "command".into(),
+            selection: toml::from_str("offset = 0\nkind = \"U8\"\nbig_endian = true").unwrap(),
+        });
+        device.preferences.operator.as_mut().unwrap().actions.push(Action {
+            label: "Pulse command".into(),
+            direct: true,
+            command: Some(Command {
+                output: "command".into(),
+                value: "170".into(),
+                idle: "0".into(),
+                hold_ms: 80,
+                require_stable: false,
+            }),
+            unavailable: None,
+        });
+        let ctx = egui::Context::default();
+        let size = egui::vec2(1100.0, 900.0);
+        assert_eq!(device.settings.output().unwrap(), [0x00, 0x34]);
+        click(&mut device, &ctx, size, "Connect as owner");
+        assert!(device.operator.connecting(), "{:?}", device.error);
+        assert!(!device.connect_dialog);
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while device.operator.reading() {
+            assert!(Instant::now() < deadline, "The settings read did not finish");
+            device.poll_operator(&[]);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(device.error.is_none(), "{:?}", device.error);
+        assert_eq!(device.settings.output().unwrap(), [0x00, 0x2c]);
+        assert!(device.connection.is_some());
         assert!(device.verified_identity.is_some());
+        crate::gui::tests::poll_until(&mut device, |device| device.status.valid >= 8);
+        assert_eq!(device.connection.as_ref().unwrap().output_bytes(), [0x00, 0x2c]);
         assert!(!device.writes_confirmed);
 
-        device.connect_dialog = true;
-        let ctx = egui::Context::default();
-        click(&mut device, &ctx, egui::vec2(1100.0, 900.0), "Connect as owner");
-        crate::gui::tests::poll_until(&mut device, |device| device.status.valid >= 8);
-        assert_eq!(device.connection.as_ref().unwrap().output_bytes(), [0x12, 0x34]);
-        assert!(!device.writes_confirmed);
+        click(&mut device, &ctx, size, "Pulse command");
+        assert!(device.error.is_none(), "{:?}", device.error);
+        assert_eq!(device.notice.as_deref(), Some("Sending Pulse command…"));
+        let labels = draw(&mut device, &ctx, size);
+        assert!(!labels.iter().any(|(text, _)| text == "Send reviewed change"));
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while !device.notice.as_ref().is_some_and(|notice| notice.contains("returned to idle")) {
+            assert!(Instant::now() < deadline, "The command pulse did not finish");
+            device.poll_operator(&[]);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(device.connection.as_ref().unwrap().output_bytes(), [0x00, 0x2c]);
         device.disconnect();
         crate::gui::tests::poll_until(&mut device, |device| !device.link_busy());
         assert!(device.status.forward_close.as_ref().unwrap().is_confirmed());
+    }
+
+    #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode operator-settings on localhost"]
+    fn operator_one_click_rejects_an_unexpected_identity() {
+        let mut device = operator_owner_review_device();
+        configure_operator_output_seed(&mut device);
+        device.settings.config_size = 0;
+        device.settings.config_hex.clear();
+        device.preferences.operator.as_mut().unwrap().quick_connect = Some(IdentityPin {
+            key: (0, 12, 1),
+            serial: 0x12345679,
+        });
+        click(&mut device, &egui::Context::default(), egui::vec2(1100.0, 900.0), "Connect as owner");
+        assert!(device.operator.connecting(), "{:?}", device.error);
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while device.operator.connecting() {
+            assert!(Instant::now() < deadline, "Identity check did not finish");
+            device.poll_operator(&[]);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(device.error.as_deref(), Some("Settings read found a different adapter"));
+        assert!(device.connection.is_none());
+        assert!(!device.writes_confirmed);
+        assert_eq!(device.settings.output().unwrap(), [0x12, 0x34]);
     }
 
     #[test]
@@ -3080,6 +3172,20 @@ impl Device {
                     } else if self.reconnect_pending().is_some() {
                         if ui.button("Cancel reconnect").clicked() {
                             self.disconnect();
+                        }
+                    } else if self.operator.connecting() {
+                        ui.spinner();
+                        ui.label("Verifying adapter and staging outputs…");
+                    } else if self.preferences.operator.as_ref()
+                        .is_some_and(|panel| panel.quick_connect.is_some())
+                    {
+                        if ui.add_enabled(
+                            self.identity_task.is_none() && !self.operator.reading(),
+                            egui::Button::new("Connect as owner"),
+                        ).clicked()
+                            && let Err(error) = self.begin_operator_connect()
+                        {
+                            self.error = Some(error);
                         }
                     } else if ui
                         .add_enabled(self.identity_task.is_none(), egui::Button::new("Connect…"))

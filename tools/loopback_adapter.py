@@ -18,6 +18,7 @@ OT_ID = 0x1234ABCD
 VARIABLE_INPUT_MAX = {"variable-input": 12, "large-variable-input": 600}
 VARIABLE_OUTPUT_MAX = {"variable-output": 12, "large-variable-output": 600}
 ROUTED_OWNER_CYCLIC_MODES = {
+    "operator-owner": "owner",
     "routed-io-owner": "owner",
     "routed-io-large-owner": "large-variable-output",
     "routed-io-owner-unexpected-peer": "owner",
@@ -1158,7 +1159,8 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
     object_reader = next((reader for name, reader in object_readers.items() if mode.startswith(name)), None)
     report_explicit = (
         connected or explicit_write or mode == "saved-reads" or mode.startswith("multiple-service")
-        or object_reader is not None or mode == "size-reject-to" or mode in RPI_OPEN_REJECTIONS
+        or object_reader is not None or mode in ("operator-settings", "size-reject-to")
+        or mode in RPI_OPEN_REJECTIONS
     )
     multicast_mode = mode.removeprefix("routed-io-")
     multicast = multicast_mode.startswith("multicast")
@@ -1254,6 +1256,10 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                     if result is None:
                         break
                     response = rr_reply(result)
+                    tcp.sendall(struct.pack("<HHII8sI", cmd, len(response), SESSION, 0, ctx, 0) + response)
+                    continue
+                if mode == "operator-settings" and cip == bytes.fromhex("0E 03 20 04 24 65 30 03"):
+                    response = rr_reply(assembly_info_reply(cip, mode, report))
                     tcp.sendall(struct.pack("<HHII8sI", cmd, len(response), SESSION, 0, ctx, 0) + response)
                     continue
                 if object_reader:
@@ -1389,8 +1395,9 @@ def serve(tcp, udp, source, mode, report, serial_delta=0, multicast_port=None):
                         path_offset = 36
                     assert transport == 1
                     assert len(body[path_offset:]) == path_words * 2
-                    assert body[path_offset:] == path + (bytes.fromhex("80 02 AA BB CC 00") if owner else b"")
-                    if route:
+                    config = bytes.fromhex("80 02 AA BB CC 00") if owner and mode != "operator-owner" else b""
+                    assert body[path_offset:] == path + config
+                    if route or mode == "operator-owner":
                         report.update(open_path_hex=body[path_offset:].hex(), open_service=service)
                     if default_unicast:
                         assert set(items) == {0, 0xB2}
@@ -1579,7 +1586,7 @@ def main():
         "qualify-replacement", "close-reject", "close-mismatch", "close-short", "close-eof",
         "stall-close-reject", "qualify-close-reject",
         "slow-input", "pause-different-api",
-        "identity-then-owner", "routed-owner", "routed-large-owner",
+        "identity-then-owner", "operator-settings", "operator-seeded-owner", "routed-owner", "routed-large-owner",
         "routed-owner-replacement", "routed-owner-unexpected-peer",
         "explicit", "saved-reads", "multiple-service", "multiple-service-second-reject", "multiple-service-second-eof",
         "multiple-service-split-direct", "multiple-service-split-router", "multiple-service-split-single-too-large",
@@ -1708,6 +1715,7 @@ def main():
             "qualify-replacement": ("normal", "normal"),
             "qualify-different-api": ("normal", "different-api", "normal", "normal"),
             "identity-then-owner": ("normal", "owner"),
+            "operator-seeded-owner": ("operator-settings", "operator-owner"),
             "routed-owner": ("routed-io-owner", "routed-io-owner"),
             "routed-large-owner": ("routed-io-large-owner", "routed-io-large-owner"),
             "routed-owner-replacement": ("routed-io-owner", "routed-io-owner"),

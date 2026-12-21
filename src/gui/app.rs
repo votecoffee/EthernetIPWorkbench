@@ -191,11 +191,11 @@ impl App {
         }
     }
 
-    fn reserved_ports(&self) -> Vec<(Ipv4Addr, u16)> {
+    fn reserved_ports(&self, device_index: usize) -> Vec<(Ipv4Addr, u16)> {
         self.devices
             .iter()
             .enumerate()
-            .filter(|(index, device)| *index != self.selected && device.link_busy())
+            .filter(|(index, device)| *index != device_index && device.link_busy())
             .filter_map(|(_, device)| device.active.as_ref())
             .map(|settings| (settings.local_ip, settings.local_io_port()))
             .filter(|&(_, port)| port != 0)
@@ -231,16 +231,22 @@ impl eframe::App for App {
         #[cfg(windows)]
         file_picker::set_parent(ctx, _frame);
         let benchmarking = self.devices.iter().any(|device| device.bench.is_some());
-        for device in &mut self.devices {
+        for index in 0..self.devices.len() {
+            let reserved_ports = if self.devices[index].operator.connecting() {
+                self.reserved_ports(index)
+            } else {
+                Vec::new()
+            };
+            let device = &mut self.devices[index];
             device.poll();
-            device.poll_operator();
+            device.poll_operator(&reserved_ports);
             device.benchmark();
         }
         if benchmarking && self.devices.iter().all(|device| device.bench.is_none()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         egui::TopBottomPanel::top("devices").show(ctx, |ui| self.device_list(ui));
-        let reserved_ports = self.reserved_ports();
+        let reserved_ports = self.reserved_ports(self.selected);
         self.devices[self.selected].show(ctx, &reserved_ports);
         self.manage_devices_dialog(ctx);
         if self

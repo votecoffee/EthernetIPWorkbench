@@ -996,3 +996,7 @@ The localhost capture and serve tests compared HTTP and saved attempt identifier
 ## Operator ownership review
 
 The Windows headless GUI checks showed a single Connect as owner action for an operator profile, preserved the ownership checkbox for engineering profiles, withheld the connection until the identity and fresh settings snapshot were available, and displayed Read settings and Stage current settings inside the review. On the simulated adapter, the reviewed action opened a connection at 8 ms in each direction, sent the staged two-byte payload without invalid packets or output sequence gaps, and confirmed Forward_Close. Physical owner commands were not exercised in this check.
+
+### One-click operator controls
+
+All 68 Windows release tests passed. The headless operator test verified that the connection review withholds the owner action when an output seed is missing. With the simulated adapter, one click verified the configured identity, read and staged different output bytes, and opened the owner connection without a configuration segment. A direct command pulsed on click and returned to the staged idle output. The fixture saw no invalid output packets or output sequence gaps and confirmed Forward_Close. A separate mismatched-serial run ended after the identity read, before any assembly read or Forward_Open.

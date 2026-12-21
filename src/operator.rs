@@ -22,6 +22,8 @@ pub struct Panel {
     pub settings_read: Option<SettingsRead>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_seed: Option<OutputSeed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_connect: Option<IdentityPin>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editors: Vec<Editor>,
 }
@@ -97,6 +99,8 @@ fn fixed_decimal(count: u64, places: u8) -> String {
 #[serde(deny_unknown_fields)]
 pub struct Action {
     pub label: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<Command>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -336,6 +340,14 @@ impl Panel {
                 }
                 entry.selection.validate(snapshot.reply_bytes)?;
             }
+        }
+        if self.quick_connect.is_some()
+            && (self.output_seed.is_none() || cfg.config_size != 0)
+        {
+            return Err(
+                "One-click owner connection requires an output seed and no configuration bytes"
+                    .into(),
+            );
         }
         if let Some(seed) = &self.output_seed {
             let read = self

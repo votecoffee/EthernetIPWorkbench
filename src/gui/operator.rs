@@ -1,11 +1,22 @@
 use super::*;
 use assembly_scanner::operator::{self, Command, Editor, Panel};
 
+struct SettingsReadTask {
+    result: mpsc::Receiver<Result<Snapshot, String>>,
+    purpose: SettingsReadPurpose,
+}
+
+enum SettingsReadPurpose {
+    Inspect,
+    StageReview,
+    Connect(Box<Settings>),
+}
+
 #[derive(Default)]
 pub(super) struct Runtime {
     drafts: Vec<String>,
     snapshot: Option<Snapshot>,
-    reading: Option<mpsc::Receiver<Result<Snapshot, String>>>,
+    reading: Option<SettingsReadTask>,
     review: Option<Review>,
     sending: Option<(String, mpsc::Receiver<()>)>,
 }
@@ -13,6 +24,12 @@ pub(super) struct Runtime {
 impl Runtime {
     pub(super) fn reading(&self) -> bool {
         self.reading.is_some()
+    }
+
+    pub(super) fn connecting(&self) -> bool {
+        self.reading
+            .as_ref()
+            .is_some_and(|task| matches!(task.purpose, SettingsReadPurpose::Connect(_)))
     }
 }
 
@@ -46,9 +63,9 @@ struct Review {
 }
 
 impl Device {
-    pub(super) fn poll_operator(&mut self) {
+    pub(super) fn poll_operator(&mut self, reserved_ports: &[(Ipv4Addr, u16)]) {
         if let Some(task) = &self.operator.reading {
-            let result = match task.try_recv() {
+            let result = match task.result.try_recv() {
                 Ok(result) => Some(result),
                 Err(mpsc::TryRecvError::Disconnected) => {
                     Some(Err("Settings reader stopped".into()))
@@ -56,12 +73,16 @@ impl Device {
                 Err(mpsc::TryRecvError::Empty) => None,
             };
             if let Some(result) = result {
-                self.operator.reading = None;
+                let task = self.operator.reading.take().unwrap();
                 match result {
                     Ok(snapshot) => {
-                        self.operator.snapshot = Some(snapshot);
                         self.notice = Some("Read device settings".into());
                         self.error = None;
+                        let pin = snapshot.identity;
+                        self.operator.snapshot = Some(snapshot);
+                        if let Err(error) = self.finish_operator_read(task.purpose, pin, reserved_ports) {
+                            self.error = Some(error);
+                        }
                     }
                     Err(error) => self.error = Some(error),
                 }
@@ -84,6 +105,39 @@ impl Device {
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
+    }
+
+    fn finish_operator_read(
+        &mut self,
+        purpose: SettingsReadPurpose,
+        pin: IdentityPin,
+        reserved_ports: &[(Ipv4Addr, u16)],
+    ) -> Result<(), String> {
+        let Some(panel) = self.preferences.operator.clone() else {
+            return Ok(());
+        };
+        if self.link_busy() {
+            return Ok(());
+        }
+        match purpose {
+            SettingsReadPurpose::StageReview if self.connect_dialog => {
+                self.stage_operator_seed(&panel)?;
+            }
+            SettingsReadPurpose::Connect(expected) => {
+                let cfg = self.current()?;
+                if cfg != *expected || panel.quick_connect != Some(pin) || self.identity_task.is_some() {
+                    return Err("Connection settings changed. Click Connect as owner again.".into());
+                }
+                panel.validate(&cfg)?;
+                self.verified_identity = Some(pin);
+                self.stage_operator_seed(&panel)?;
+                self.bench_confirmed = true;
+                self.writes_confirmed = true;
+                self.connect(reserved_ports);
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     pub(super) fn clear_operator_readbacks(&mut self) {
@@ -258,15 +312,34 @@ impl Device {
         Ok(())
     }
 
-    fn begin_operator_read(&mut self, read: &operator::SettingsRead) -> Result<(), String> {
+    pub(super) fn begin_operator_connect(&mut self) -> Result<(), String> {
+        let cfg = self.current()?;
+        cfg.validate()?;
+        let panel = self.preferences.operator.as_ref().ok_or("No operator profile")?;
+        panel.validate(&cfg)?;
+        let read = panel.settings_read.clone().ok_or("No settings read defined")?;
+        self.connect_dialog = false;
+        self.begin_operator_read(&read, SettingsReadPurpose::Connect(Box::new(cfg)))
+    }
+
+    fn begin_operator_read(
+        &mut self,
+        read: &operator::SettingsRead,
+        purpose: SettingsReadPurpose,
+    ) -> Result<(), String> {
+        if self.operator.reading() {
+            return Err("Wait for the settings read to finish".into());
+        }
         let cfg = match &self.active {
             Some(cfg) => cfg.clone(),
             None => self.current()?,
         };
-        let pin = if self.connection.is_some() {
-            self.status.identity.as_ref().map(Identity::pin)
-        } else {
-            self.verified_identity
+        let pin = match &purpose {
+            SettingsReadPurpose::Connect(_) => {
+                self.preferences.operator.as_ref().and_then(|panel| panel.quick_connect)
+            }
+            _ if self.connection.is_some() => self.status.identity.as_ref().map(Identity::pin),
+            _ => self.verified_identity,
         }
         .ok_or("Read and verify the adapter identity first")?;
         let read = read.clone();
@@ -286,7 +359,10 @@ impl Device {
             })
             .map_err(|error| error.to_string())?;
         self.operator.snapshot = None;
-        self.operator.reading = Some(receive);
+        self.operator.reading = Some(SettingsReadTask {
+            result: receive,
+            purpose,
+        });
         self.notice = None;
         self.error = None;
         Ok(())
@@ -326,7 +402,7 @@ impl Device {
                     "Read current settings from this adapter before applying its output payload",
                 )?;
             if seed.build(&snapshot.bytes, usize::from(cfg.output_size))? != bytes {
-                return Err("The output buffer differs from the current settings. Disconnect and stage the readback before connecting.".into());
+                return Err("Staged outputs differ from the current device settings.".into());
             }
         }
         Ok(())
@@ -357,42 +433,39 @@ impl Device {
         Ok(())
     }
 
-    pub(super) fn show_operator_output_seed_review(&mut self, ui: &mut Ui) {
-        let Some(panel) = self.preferences.operator.clone() else {
-            return;
-        };
-        let (Some(read), Some(pin)) = (&panel.settings_read, self.verified_identity) else {
-            return;
+    pub(super) fn operator_output_seed_ready(&mut self, ui: &mut Ui) -> bool {
+        let Some(panel) = self.preferences.operator.as_ref() else {
+            return true;
         };
         if panel.output_seed.is_none() {
-            return;
+            return true;
         }
-        let review = self
+        let (Some(read), Some(pin)) = (&panel.settings_read, self.verified_identity) else {
+            return false;
+        };
+        if self.operator.reading() {
+            ui.spinner();
+            ui.label("Reading device settings…");
+            return false;
+        }
+        let status = self
             .current()
-            .and_then(|cfg| self.check_operator_seed(&panel, &cfg, pin, &cfg.output()?));
-        if let Err(message) = review {
-            ui.colored_label(AMBER, message);
-            ui.horizontal(|ui| {
-                let reading = self.operator.reading();
-                if ui
-                    .add_enabled(!reading, egui::Button::new("Read settings"))
-                    .clicked()
-                    && let Err(error) = self.begin_operator_read(read)
+            .and_then(|cfg| self.check_operator_seed(panel, &cfg, pin, &cfg.output()?));
+        match status {
+            Ok(()) => {
+                ui.small("Current device settings are staged.");
+                true
+            }
+            Err(message) => {
+                ui.colored_label(AMBER, message);
+                let read = read.clone();
+                if ui.button("Read and stage current settings").clicked()
+                    && let Err(error) = self.begin_operator_read(&read, SettingsReadPurpose::StageReview)
                 {
                     self.error = Some(error);
                 }
-                let ready_to_stage = !reading && self.operator.snapshot.is_some();
-                if ui
-                    .add_enabled(ready_to_stage, egui::Button::new("Stage current settings"))
-                    .clicked()
-                    && let Err(error) = self.stage_operator_seed(&panel)
-                {
-                    self.error = Some(error);
-                }
-                if reading {
-                    ui.spinner();
-                }
-            });
+                false
+            }
         }
     }
 
@@ -458,9 +531,16 @@ impl Device {
                     .on_disabled_hover_text(action_blocked.unwrap_or("Command unavailable"))
                     .clicked()
                     && let Some(command) = &action.command
-                    && let Err(error) = self.review_operator_command(&panel, &action.label, command)
                 {
-                    self.error = Some(error);
+                    let result = self.review_operator_command(&panel, &action.label, command);
+                    let result = if result.is_ok() && action.direct {
+                        self.apply_operator_review(&panel)
+                    } else {
+                        result
+                    };
+                    if let Err(error) = result {
+                        self.error = Some(error);
+                    }
                 }
             }
         });
@@ -598,7 +678,7 @@ impl Device {
                 if ui
                     .add_enabled(can_read, egui::Button::new("Read settings"))
                     .clicked()
-                    && let Err(error) = self.begin_operator_read(read)
+                    && let Err(error) = self.begin_operator_read(read, SettingsReadPurpose::Inspect)
                 {
                     self.error = Some(error);
                 }

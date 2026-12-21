@@ -410,8 +410,8 @@ impl Device {
             let exact = if key.compatible { "" } else { " (exact mode)" };
             ui.label(format!("Electronic key · {key}{exact}"));
         }
+        let output_seed_ready = self.settings.input_only || self.operator_output_seed_ready(ui);
         if !self.settings.input_only {
-            self.show_operator_output_seed_review(ui);
             if let Some(min) = self.settings.output_min_size {
                 ui.label(format!(
                     "Variable O->T · {min}–{} payload bytes",
@@ -498,7 +498,7 @@ impl Device {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
-                    self.identity_task.is_none() && !needs_owner_pin,
+                    self.identity_task.is_none() && !needs_owner_pin && output_seed_ready,
                     egui::Button::new(label),
                 )
                 .clicked()
