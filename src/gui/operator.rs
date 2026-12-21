@@ -357,6 +357,45 @@ impl Device {
         Ok(())
     }
 
+    pub(super) fn show_operator_output_seed_review(&mut self, ui: &mut Ui) {
+        let Some(panel) = self.preferences.operator.clone() else {
+            return;
+        };
+        let (Some(read), Some(pin)) = (&panel.settings_read, self.verified_identity) else {
+            return;
+        };
+        if panel.output_seed.is_none() {
+            return;
+        }
+        let review = self
+            .current()
+            .and_then(|cfg| self.check_operator_seed(&panel, &cfg, pin, &cfg.output()?));
+        if let Err(message) = review {
+            ui.colored_label(AMBER, message);
+            ui.horizontal(|ui| {
+                let reading = self.operator.reading();
+                if ui
+                    .add_enabled(!reading, egui::Button::new("Read settings"))
+                    .clicked()
+                    && let Err(error) = self.begin_operator_read(read)
+                {
+                    self.error = Some(error);
+                }
+                let ready_to_stage = !reading && self.operator.snapshot.is_some();
+                if ui
+                    .add_enabled(ready_to_stage, egui::Button::new("Stage current settings"))
+                    .clicked()
+                    && let Err(error) = self.stage_operator_seed(&panel)
+                {
+                    self.error = Some(error);
+                }
+                if reading {
+                    ui.spinner();
+                }
+            });
+        }
+    }
+
     pub(super) fn show_operator(&mut self, ui: &mut Ui) {
         let Some(panel) = self.preferences.operator.clone() else {
             return;

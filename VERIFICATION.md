@@ -992,3 +992,7 @@ Pinned Windows OpENer returned the same active input-only connection and connect
 Headless Diagnostics used the active endpoint for two successive input-only scans against pinned Windows OpENer. Each lookup returned the running scan's connection ID after the test staged a different adapter address and route. Input continued during lookup and both scans confirmed Forward_Close. The new generation displayed its own selector before its record was read.
 
 The localhost capture and serve tests compared HTTP and saved attempt identifiers with the fixture's Forward_Open requests across a reconnect. The previous generation preserved its original triad after timeout and close. A separate headless GUI test matched the live HTTP triad against the saved run report. Physical target and bridge acceptance remains open.
+
+## Operator ownership review
+
+The Windows headless GUI checks showed a single Connect as owner action for an operator profile, preserved the ownership checkbox for engineering profiles, withheld the connection until the identity and fresh settings snapshot were available, and displayed Read settings and Stage current settings inside the review. On the simulated adapter, the reviewed action opened a connection at 8 ms in each direction, sent the staged two-byte payload without invalid packets or output sequence gaps, and confirmed Forward_Close. Physical owner commands were not exercised in this check.

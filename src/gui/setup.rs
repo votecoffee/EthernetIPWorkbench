@@ -338,6 +338,7 @@ impl Device {
 
     pub(super) fn connection_review(&mut self, ui: &mut Ui, reserved_ports: &[(Ipv4Addr, u16)]) {
         let route = self.settings.io_route.trim();
+        let routed = !route.is_empty();
         let endpoint = if route.is_empty() {
             "Adapter"
         } else {
@@ -410,6 +411,7 @@ impl Device {
             ui.label(format!("Electronic key · {key}{exact}"));
         }
         if !self.settings.input_only {
+            self.show_operator_output_seed_review(ui);
             if let Some(min) = self.settings.output_min_size {
                 ui.label(format!(
                     "Variable O->T · {min}–{} payload bytes",
@@ -448,9 +450,11 @@ impl Device {
                 "I verified the adapter and isolated bench network",
             );
         }
-        if !self.settings.input_only
-            || self.settings.config_size != 0
-            || self.settings.output_run_idle
+        let operator_owner = !self.settings.input_only && self.preferences.operator.is_some();
+        if !operator_owner
+            && (!self.settings.input_only
+                || self.settings.config_size != 0
+                || self.settings.output_run_idle)
         {
             ui.checkbox(
                 &mut self.writes_confirmed,
@@ -472,7 +476,7 @@ impl Device {
                 pin.serial
             ));
         }
-        let needs_owner_pin = (!route.is_empty() || self.preferences.operator.is_some())
+        let needs_owner_pin = (routed || self.preferences.operator.is_some())
             && !self.settings.input_only
             && self.verified_identity.is_none();
         if self.identity_task.is_some() {
@@ -486,14 +490,20 @@ impl Device {
                 self.begin_identity_read();
             }
         }
+        let label = if operator_owner {
+            "Connect as owner"
+        } else {
+            "Connect"
+        };
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
                     self.identity_task.is_none() && !needs_owner_pin,
-                    egui::Button::new("Connect"),
+                    egui::Button::new(label),
                 )
                 .clicked()
             {
+                self.writes_confirmed |= operator_owner;
                 self.connect(reserved_ports);
             }
         });

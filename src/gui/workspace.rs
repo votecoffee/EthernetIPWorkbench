@@ -2728,6 +2728,84 @@ path = { class = 4, instance = 101, attribute = 3 }
         fs::remove_dir(directory).unwrap();
     }
 
+    fn operator_owner_review_device() -> Device {
+        let mut device = Device::new(1, None);
+        device.toml_path = concat!(env!("CARGO_MANIFEST_DIR"), "/samples/operator-loopback.toml").into();
+        device.load_profile();
+        assert!(device.error.is_none(), "{:?}", device.error);
+        let settings = &mut device.settings;
+        settings.input_only = false;
+        settings.output_instance = 100;
+        settings.output_size = 2;
+        settings.output_hex = "12 34".into();
+        settings.input_run_idle = true;
+        settings.output_run_idle = true;
+        settings.config_size = 3;
+        settings.config_hex = "AA BB CC".into();
+        settings.input_rpi_us = 8_000;
+        settings.output_rpi_us = 8_000;
+        device
+    }
+
+    #[test]
+    fn operator_owner_action_requires_identity_and_a_fresh_output_seed() {
+        use assembly_scanner::operator::{CopyRange, OutputSeed, SettingsRead};
+
+        let mut device = operator_owner_review_device();
+        device.connect_dialog = true;
+        let panel = device.preferences.operator.as_mut().unwrap();
+        panel.settings_read = Some(SettingsRead {
+            path: ReadPath { class: 4, instance: 101, attribute: Some(3) },
+            reply_bytes: 2,
+            fields: vec![],
+        });
+        panel.output_seed = Some(OutputSeed {
+            copies: vec![CopyRange { input_offset: 0, output_offset: 0, bytes: 2 }],
+            require_zero: vec![],
+        });
+        let ctx = egui::Context::default();
+        let size = egui::vec2(1100.0, 900.0);
+        draw(&mut device, &ctx, size);
+        let labels = draw(&mut device, &ctx, size);
+        assert!(labels.iter().any(|(text, _)| text == "Connect as owner"));
+        assert!(!labels.iter().any(|(text, _)| text == "Ownership and these output/configuration writes are authorized"));
+        click(&mut device, &ctx, size, "Connect as owner");
+        assert!(device.connection.is_none());
+
+        device.verified_identity = Some(IdentityPin {
+            key: (0, 12, 1),
+            serial: 0x12345678,
+        });
+        let labels = draw(&mut device, &ctx, size);
+        for control in ["Read settings", "Stage current settings"] {
+            assert!(labels.iter().any(|(text, _)| text == control));
+        }
+        click(&mut device, &ctx, size, "Connect as owner");
+        assert!(device.connection.is_none());
+        assert!(device.error.as_deref().is_some_and(|error| error.contains("Read current settings")));
+        assert!(!device.writes_confirmed);
+    }
+
+    #[test]
+    #[ignore = "requires tools/loopback_adapter.py --mode identity-then-owner on localhost"]
+    fn operator_connect_as_owner_authorizes_the_reviewed_connection() {
+        let mut device = operator_owner_review_device();
+        device.begin_identity_read();
+        crate::gui::tests::poll_until(&mut device, |device| device.identity_task.is_none());
+        assert!(device.verified_identity.is_some());
+        assert!(!device.writes_confirmed);
+
+        device.connect_dialog = true;
+        let ctx = egui::Context::default();
+        click(&mut device, &ctx, egui::vec2(1100.0, 900.0), "Connect as owner");
+        crate::gui::tests::poll_until(&mut device, |device| device.status.valid >= 8);
+        assert_eq!(device.connection.as_ref().unwrap().output_bytes(), [0x12, 0x34]);
+        assert!(!device.writes_confirmed);
+        device.disconnect();
+        crate::gui::tests::poll_until(&mut device, |device| !device.link_busy());
+        assert!(device.status.forward_close.as_ref().unwrap().is_confirmed());
+    }
+
     #[test]
     fn owner_review_displays_write_effects_without_connecting() {
         let ctx = egui::Context::default();
